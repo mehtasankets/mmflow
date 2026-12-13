@@ -9,13 +9,17 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.jackson2.JacksonFactory
 import com.mehtasankets.mmflow.dao.Db
+import com.mehtasankets.mmflow.dao.CandidateDao
 import com.mehtasankets.mmflow.dao.DeviceDao
+import com.mehtasankets.mmflow.dao.MerchantDao
 import com.mehtasankets.mmflow.dao.SmsDao
 import com.mehtasankets.mmflow.dao.migrate
 import com.mehtasankets.mmflow.domain.*
 import com.mehtasankets.mmflow.ingest.DeviceAuth
 import com.mehtasankets.mmflow.ingest.IngestRateLimiter
 import com.mehtasankets.mmflow.ingest.ingestRoutes
+import com.mehtasankets.mmflow.llm.AnthropicLlmClient
+import com.mehtasankets.mmflow.processing.SmsProcessor
 import com.mehtasankets.mmflow.util.AuthenticationUtil
 import com.mehtasankets.mmflow.util.Constants
 import com.mehtasankets.mmflow.util.UnauthorizedException
@@ -27,6 +31,9 @@ import io.ktor.response.*
 import io.ktor.routing.*
 import io.ktor.sessions.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -84,9 +91,10 @@ fun isProdMode(): Boolean {
 
 @Suppress("unused") // Referenced in application.conf
 @kotlin.jvm.JvmOverloads
-fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
+fun Application.module(testing: Boolean = false) {
 
     migrate(db.dbPath)
+    startSmsProcessorIfEnabled(testing)
 
     install(CORS) {
         method(HttpMethod.Head)
@@ -318,6 +326,42 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
             }
         }
     }
+}
+
+private fun Application.startSmsProcessorIfEnabled(testing: Boolean) {
+    val enabled = System.getenv("SMS_PROCESSOR_ENABLED")?.toBooleanStrictOrNull() ?: true
+    if (!enabled || testing) {
+        return
+    }
+
+    val apiKey = System.getenv("LLM_API_KEY")
+    val model = System.getenv("LLM_MODEL")
+    if (apiKey.isNullOrBlank() || model.isNullOrBlank()) {
+        environment.log.warn("SMS processor not started: LLM_API_KEY and LLM_MODEL are required")
+        return
+    }
+
+    val baseUrl = System.getenv("LLM_BASE_URL")?.takeIf { it.isNotBlank() } ?: "https://api.anthropic.com"
+    val intervalSeconds = System.getenv("SMS_PROCESSOR_INTERVAL_SECONDS")
+        ?.toLongOrNull()
+        ?.coerceAtLeast(1L)
+        ?: 120L
+    val processor = SmsProcessor(
+        SmsDao(db),
+        DeviceDao(db),
+        CandidateDao(db),
+        MerchantDao(db),
+        AnthropicLlmClient(objectMapper, apiKey, model, baseUrl)
+    )
+
+    val job = launch(Dispatchers.Default) {
+        while (isActive) {
+            runCatching { processor.runOnce() }
+                .onFailure { environment.log.error("SMS processor run failed", it) }
+            delay(intervalSeconds * 1000L)
+        }
+    }
+    environment.monitor.subscribe(ApplicationStopping) { job.cancel() }
 }
 
 private fun isUnauthenticatedRoute(call: ApplicationCall): Boolean {

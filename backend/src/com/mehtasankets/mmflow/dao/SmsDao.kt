@@ -80,6 +80,55 @@ class SmsDao(private val db: Db) {
         }
     }
 
+    fun findNewForProcessing(limit: Int = 20): List<RawSms> = db.withConnection { connection ->
+        connection.prepareStatement(
+            """
+            SELECT id, device_id, sender, body, received_at, dedupe_key, status,
+                   filter_reason, attempts, last_error, created_at
+            FROM raw_sms
+            WHERE status = 'NEW' AND attempts < 3
+            ORDER BY received_at ASC, id ASC
+            LIMIT ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setInt(1, limit)
+            statement.executeQuery().use { rs ->
+                val rows = mutableListOf<RawSms>()
+                while (rs.next()) {
+                    rows.add(readRawSms(rs))
+                }
+                rows
+            }
+        }
+    }
+
+    fun markStatus(id: Long, status: String): Boolean = db.withTransaction { connection ->
+        connection.prepareStatement(
+            "UPDATE raw_sms SET status = ? WHERE id = ?"
+        ).use { statement ->
+            statement.setString(1, status)
+            statement.setLong(2, id)
+            statement.executeUpdate() > 0
+        }
+    }
+
+    fun recordFailure(id: Long, error: String, maxAttempts: Int = 3): Boolean = db.withTransaction { connection ->
+        connection.prepareStatement(
+            """
+            UPDATE raw_sms
+            SET attempts = attempts + 1,
+                last_error = ?,
+                status = CASE WHEN attempts + 1 >= ? THEN 'FAILED' ELSE 'NEW' END
+            WHERE id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, error)
+            statement.setInt(2, maxAttempts)
+            statement.setLong(3, id)
+            statement.executeUpdate() > 0
+        }
+    }
+
     private fun readRawSms(rs: ResultSet): RawSms {
         return RawSms(
             rs.getLong("id"),

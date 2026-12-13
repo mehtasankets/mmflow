@@ -1,0 +1,48 @@
+[
+  {
+    "sender": "AX-HDFCBK-S",
+    "body": "Rs.450.00 debited from your HDFC Bank Credit Card ending 1234 at SWIGGY on 28-11-26.",
+    "receivedAt": "2026-11-28T10:41:00+05:30",
+    "categories": ["Groceries", "Transport", "Dining", "Rent", "Utilities"],
+    "knownMerchants": [["swiggy", "Groceries"]],
+    "expected": {
+      "isTransaction": true,
+      "direction": "DEBIT",
+      "amount": 450.0,
+      "merchant": "Swiggy",
+      "category": "Groceries",
+      "kind": "PURCHASE"
+    }
+  },
+  {
+    "sender": "AX-HDFCBK-S",
+    "body": "Rs.500.00 credited to a/c XX1234 from VPA friend@okaxis on 28-11-26. UPI Ref 123456789012.",
+    "receivedAt": "2026-11-28T11:05:00+05:30",
+    "categories": ["Groceries", "Transport", "Dining", "Rent", "Utilities"],
+    "knownMerchants": [],
+    "expected": {
+      "isTransaction": true,
+      "direction": "CREDIT",
+      "amount": 500.0,
+      "merchant": "friend",
+      "category": null,
+      "kind": "TRANSFER",
+      "txnRef": "123456789012"
+    }
+  },
+  {
+    "sender": "AX-HDFCBK-S",
+    "body": "Rs.5000.00 will be debited on 05-12-26 towards your EMI.",
+    "receivedAt": "2026-11-28T11:20:00+05:30",
+    "categories": ["Groceries", "Transport", "Dining", "Rent", "Utilities"],
+    "knownMerchants": [],
+    "expected": {
+      "isTransaction": false,
+      "direction": null,
+      "amount": 5000.0,
+      "merchant": null,
+      "category": null,
+      "kind": null
+    }
+  }
+]
