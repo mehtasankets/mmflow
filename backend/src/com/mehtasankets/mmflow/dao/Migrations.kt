@@ -11,7 +11,13 @@ private val logger = LoggerFactory.getLogger("com.mehtasankets.mmflow.dao.Migrat
 /**
  * Fixed list of migration files, in order. Append new files here; do not scan the classpath.
  */
-val migrationFiles = listOf("v0.sql", "v1.sql", "v2.sql")
+val migrationFiles = listOf("v0.sql", "v1.sql", "v2.sql", "v3.sql")
+
+/**
+ * Versions that already exist in a pre-schema_version production database.
+ * These are recorded, not executed, when such a database is first seen.
+ */
+private val legacyMigrationVersions = listOf(0, 1, 2)
 
 fun migrate(dbPath: String) {
     val dbFile = File(dbPath)
@@ -33,14 +39,14 @@ fun migrate(dbPath: String) {
                 connection.autoCommit = false
                 try {
                     createSchemaVersionTable(connection)
-                    migrationFiles.indices.forEach { version ->
+                    legacyMigrationVersions.forEach { version ->
                         recordVersion(connection, version)
                     }
                     connection.commit()
                     logger.info(
                         "Existing database detected; recorded schema versions {} through {}",
-                        migrationFiles.indices.first,
-                        migrationFiles.indices.last
+                        legacyMigrationVersions.first(),
+                        legacyMigrationVersions.last()
                     )
                 } catch (e: Exception) {
                     connection.rollback()

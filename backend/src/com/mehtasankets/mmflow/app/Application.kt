@@ -9,8 +9,13 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.jackson2.JacksonFactory
 import com.mehtasankets.mmflow.dao.Db
+import com.mehtasankets.mmflow.dao.DeviceDao
+import com.mehtasankets.mmflow.dao.SmsDao
 import com.mehtasankets.mmflow.dao.migrate
 import com.mehtasankets.mmflow.domain.*
+import com.mehtasankets.mmflow.ingest.DeviceAuth
+import com.mehtasankets.mmflow.ingest.IngestRateLimiter
+import com.mehtasankets.mmflow.ingest.ingestRoutes
 import com.mehtasankets.mmflow.util.AuthenticationUtil
 import com.mehtasankets.mmflow.util.Constants
 import com.mehtasankets.mmflow.util.UnauthorizedException
@@ -40,6 +45,7 @@ val objectMapper: ObjectMapper = ObjectMapper()
     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 var db = Db()
 val loggedInUsersCache = ConcurrentHashMap<String, User>()
+var ingestRateLimiter = IngestRateLimiter()
 var verifier: GoogleIdTokenVerifier =
     GoogleIdTokenVerifier.Builder(NetHttpTransport(), JacksonFactory.getDefaultInstance())
         .setAudience(listOfNotNull(System.getenv("CLIENT_ID")))
@@ -63,8 +69,8 @@ data class UnauthenticatedRoute(
 )
 
 val unauthenticatedRoutes = listOf(
-    UnauthenticatedRoute(HttpMethod.Post, "/expense/login", RouteAuth.SESSION)
-    // Add UnauthenticatedRoute(HttpMethod.Post, "/ingest/sms", RouteAuth.OWN_TOKEN) with the SMS feature.
+    UnauthenticatedRoute(HttpMethod.Post, "/expense/login", RouteAuth.SESSION),
+    UnauthenticatedRoute(HttpMethod.Post, "/ingest/sms", RouteAuth.OWN_TOKEN)
 )
 
 
@@ -128,6 +134,13 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
     }
 
     routing {
+        ingestRoutes(
+            DeviceAuth(DeviceDao(db)),
+            SmsDao(db),
+            objectMapper,
+            ingestRateLimiter
+        )
+
         route("/expense") {
 
             post("/login") {

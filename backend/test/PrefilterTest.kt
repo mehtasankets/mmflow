@@ -1,0 +1,141 @@
+package com.mehtasankets.mmflow.ingest
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class PrefilterTest {
+    @Test
+    fun `card spend is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 debited from your HDFC Bank Credit Card ending 1234 at SWIGGY on 28-11-26."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `upi debit is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 debited from a/c XX1234 on 28-11-26 to VPA ramesh@okaxis. UPI Ref 433211223344."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `upi credit is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.500.00 credited to a/c XX1234 from VPA friend@okaxis on 28-11-26. UPI Ref 123."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `atm withdrawal is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.2000.00 withdrawn from ATM a/c XX1234 on 28-11-26."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `neft credit is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "NEFT Rs.10000.00 credited to a/c XX1234 on 28-11-26 from ABC Ltd."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `refund is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 refund credited to your card ending 1234."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `otp is dropped`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "123456 is your OTP for this transaction. Do not share it with anyone."
+        )
+        assertEquals(PrefilterResult.DropOtp, result)
+    }
+
+    @Test
+    fun `verification code is dropped`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Verification code 1234. Do not share this code with anyone."
+        )
+        assertEquals(PrefilterResult.DropOtp, result)
+    }
+
+    @Test
+    fun `promotional dlt sender is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-P",
+            "Rs.500.00 cashback offer on your card. Txn at Amazon."
+        )
+        assertEquals(PrefilterResult.Filtered("promo_sender"), result)
+    }
+
+    @Test
+    fun `a completed transaction with an upcoming reminder is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.500.00 debited from a/c XX1234 at SWIGGY. Rs.500.00 will be debited on 05-12-26 towards your EMI."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `emi reminder is filtered as not completed`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.5000.00 will be debited on 05-12-26 towards your EMI."
+        )
+        assertEquals(PrefilterResult.Filtered("not_completed"), result)
+    }
+
+    @Test
+    fun `offer is filtered as not completed`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.100 cashback upto 50% on your next purchase."
+        )
+        assertEquals(PrefilterResult.Filtered("not_completed"), result)
+    }
+
+    @Test
+    fun `balance alert without a transaction keyword is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Your available balance is Rs.5000.00."
+        )
+        assertEquals(PrefilterResult.Filtered("no_txn_keyword"), result)
+    }
+
+    @Test
+    fun `body without an amount is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Your card was debited at Swiggy."
+        )
+        assertEquals(PrefilterResult.Filtered("no_amount"), result)
+    }
+
+    @Test
+    fun `body without a transaction keyword is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.500.00 available balance."
+        )
+        assertEquals(PrefilterResult.Filtered("no_txn_keyword"), result)
+    }
+}
