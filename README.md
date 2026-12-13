@@ -78,7 +78,7 @@ Access the site at http://mmflow.mehtasanket-dev.in/
 * `git pull`
 * (One time) `cp prod-env.list-tmpl prod-env.list`
 * (One time) Edit prod-env.list to populate environment variables
-* Run db query versions if any
+* Schema migrations run automatically when the backend starts. Back up the database before deploying a release that adds a new migration.
 * `docker-compose down`
 * `./run.sh`
 

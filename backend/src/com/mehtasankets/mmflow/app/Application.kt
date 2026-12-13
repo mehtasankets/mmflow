@@ -8,9 +8,11 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.jackson2.JacksonFactory
 import com.mehtasankets.mmflow.dao.Db
+import com.mehtasankets.mmflow.dao.migrate
 import com.mehtasankets.mmflow.domain.*
 import com.mehtasankets.mmflow.util.AuthenticationUtil
 import com.mehtasankets.mmflow.util.Constants
+import com.mehtasankets.mmflow.util.UnauthorizedException
 import io.ktor.application.*
 import io.ktor.features.*
 import io.ktor.http.*
@@ -24,17 +26,40 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.collections.set
 
 
 val objectMapper: ObjectMapper = ObjectMapper().findAndRegisterModules()
     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-val db = Db()
-val loggedInUsersCache = mutableMapOf<String, User>()
+var db = Db()
+val loggedInUsersCache = ConcurrentHashMap<String, User>()
 var verifier: GoogleIdTokenVerifier =
     GoogleIdTokenVerifier.Builder(NetHttpTransport(), JacksonFactory.getDefaultInstance())
         .setAudience(listOfNotNull(System.getenv("CLIENT_ID")))
         .build()
+
+/**
+ * Routes that may be called without a logged-in session.
+ *
+ * The auth mode is part of the route definition so a future endpoint can be added here with its
+ * own token validation (for example POST /ingest/sms) instead of weakening the session check.
+ */
+enum class RouteAuth {
+    SESSION,
+    OWN_TOKEN
+}
+
+data class UnauthenticatedRoute(
+    val method: HttpMethod,
+    val path: String,
+    val auth: RouteAuth
+)
+
+val unauthenticatedRoutes = listOf(
+    UnauthenticatedRoute(HttpMethod.Post, "/expense/login", RouteAuth.SESSION)
+    // Add UnauthenticatedRoute(HttpMethod.Post, "/ingest/sms", RouteAuth.OWN_TOKEN) with the SMS feature.
+)
 
 
 fun main(args: Array<String>): Unit = io.ktor.server.netty.EngineMain.main(args)
@@ -47,6 +72,8 @@ fun isProdMode(): Boolean {
 @kotlin.jvm.JvmOverloads
 fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
 
+    migrate(db.dbPath)
+
     install(CORS) {
         method(HttpMethod.Head)
         method(HttpMethod.Delete)
@@ -58,7 +85,10 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
         header(HttpHeaders.ContentType)
         header(Constants.USER_SESSION_HEADER)
         exposeHeader(Constants.USER_SESSION_HEADER)
-        anyHost()
+        host("mmflow.mehtasanket.in", schemes = listOf("https", "http"))
+        extraCorsHosts().forEach { origin ->
+            host(origin, schemes = listOf("http", "https"))
+        }
         allowCredentials = true
     }
 
@@ -66,12 +96,28 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
         header<UserSession>(Constants.USER_SESSION_HEADER)
     }
 
+    install(StatusPages) {
+        exception<UnauthorizedException> { _ ->
+            call.respondText("Unauthenticated call", status = HttpStatusCode.Unauthorized)
+        }
+    }
+
     intercept(ApplicationCallPipeline.Call) {
-        if (!call.request.uri.contains("/login") && isProdMode()) {
-            val authenticationResult = AuthenticationUtil.authenticate(call)
-            if (!authenticationResult.first) {
-                call.respondText("Unauthenticated call", status = HttpStatusCode.Unauthorized)
-            }
+        if (call.request.httpMethod == HttpMethod.Options) {
+            return@intercept
+        }
+        if (!isProdMode()) {
+            return@intercept
+        }
+        if (isUnauthenticatedRoute(call)) {
+            return@intercept
+        }
+
+        val authenticationResult = AuthenticationUtil.authenticate(call)
+        if (!authenticationResult.first) {
+            call.respondText("Unauthenticated call", status = HttpStatusCode.Unauthorized)
+            finish()
+            return@intercept
         }
     }
 
@@ -107,9 +153,8 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
             }
 
             get("/logout") {
-                // Validate the token
-                val userSession = call.sessions.get(Constants.USER_SESSION_HEADER) as UserSession
-                val user = loggedInUsersCache.remove(userSession.sessionId)
+                val userSession = call.sessions.get(Constants.USER_SESSION_HEADER) as? UserSession
+                val user = userSession?.let { loggedInUsersCache.remove(it.sessionId) }
                 call.sessions.clear(Constants.USER_SESSION_HEADER)
                 call.respondText { "${user?.displayName} Logged out successfully." }
             }
@@ -125,7 +170,12 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
             }
 
             get {
+                val user = getUser(call)
                 val expenseSheetName = call.parameters["expenseSheetName"] ?: ""
+                if (!db.canAccessSheet(user, expenseSheetName)) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@get
+                }
                 val currentTime = LocalDate.now(ZoneId.systemDefault())
                 val monthStart =
                     currentTime.withDayOfMonth(1).atStartOfDay(ZoneId.systemDefault())
@@ -142,7 +192,12 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
             }
 
             get("/summary") {
+                val user = getUser(call)
                 val expenseSheetName = call.parameters["expenseSheetName"] ?: ""
+                if (!db.canAccessSheet(user, expenseSheetName)) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@get
+                }
                 val currentTime = LocalDate.now(ZoneId.systemDefault())
                 val prevMonthStart =
                     currentTime.minusMonths(1).withDayOfMonth(1).atStartOfDay(ZoneId.systemDefault())
@@ -184,19 +239,34 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
             }
 
             post {
+                val user = getUser(call)
                 val expenses = objectMapper.readValue<List<Expense>>(call.receiveText())
+                if (expenses.any { !db.canAccessSheet(user, it.expenseSheetName) }) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@post
+                }
                 val count = db.insertExpenses(expenses)
                 call.respondText(count.toString(), ContentType.Application.Json)
             }
 
             put {
+                val user = getUser(call)
                 val expenses = objectMapper.readValue<List<Expense>>(call.receiveText())
+                if (expenses.any { !db.canAccessSheet(user, it.expenseSheetName) }) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@put
+                }
                 val count = db.updateExpenses(expenses)
                 call.respondText(count.toString(), ContentType.Application.Json)
             }
 
             put("/expenseSheet/share") {
+                val user = getUser(call)
                 val data = objectMapper.readValue<List<Pair<String, String>>>(call.receiveText())
+                if (data.any { !db.isSheetOwner(user, it.first) }) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@put
+                }
                 val count = db.shareExpenseSheets(data)
                 call.respondText(count.toString(), ContentType.Application.Json)
             }
@@ -204,14 +274,23 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
             delete("/expenseSheet") {
                 val user = getUser(call)
                 val data = objectMapper.readValue<List<String>>(call.receiveText())
+                if (data.any { !db.isSheetOwner(user, it) }) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@delete
+                }
                 val count = db.deleteExpenseSheets(user, data)
                 call.respondText(count.toString(), ContentType.Application.Json)
             }
 
             delete {
+                val user = getUser(call)
                 val data = objectMapper.readValue<Map<String, Any>>(call.receiveText())
                 val expenseSheetName = data["expenseSheetName"] as String
                 @Suppress("UNCHECKED_CAST") val expenseIds = data["expenseIds"] as List<Long>
+                if (!db.canAccessSheet(user, expenseSheetName)) {
+                    call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
+                    return@delete
+                }
                 val count = db.deleteExpenses(expenseSheetName, expenseIds)
                 call.respondText(count.toString(), ContentType.Application.Json)
             }
@@ -219,13 +298,26 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
     }
 }
 
+private fun isUnauthenticatedRoute(call: ApplicationCall): Boolean {
+    val path = call.request.path()
+    val method = call.request.httpMethod
+    return unauthenticatedRoutes.any { it.method == method && it.path == path }
+}
+
+private fun extraCorsHosts(): List<String> =
+    (System.getenv("CORS_ALLOWED_HOSTS") ?: "")
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
 fun getUser(call: ApplicationCall): User {
+    val userSession = call.sessions.get(Constants.USER_SESSION_HEADER) as? UserSession
     if (isProdMode()) {
-        val userSession = call.sessions.get(Constants.USER_SESSION_HEADER) as UserSession
-        return loggedInUsersCache[userSession.sessionId]!!
+        val sessionId = userSession?.sessionId ?: throw UnauthorizedException()
+        return loggedInUsersCache[sessionId] ?: throw UnauthorizedException()
     }
 
-    val devUserSession = (call.sessions.get(Constants.USER_SESSION_HEADER) as? UserSession) ?: UserSession("test-123")
+    val devUserSession = userSession ?: UserSession("test-123")
     val devUser = User(devUserSession.sessionId, "test-token", "tester", "dev, tester", "")
-    return loggedInUsersCache.getOrPut(devUserSession.sessionId) { devUser }
+    return loggedInUsersCache.computeIfAbsent(devUserSession.sessionId) { devUser }
 }
