@@ -1,6 +1,9 @@
 package com.mehtasankets.mmflow.dao
 
 import com.mehtasankets.mmflow.domain.RawSms
+import com.mehtasankets.mmflow.domain.RawSmsAudit
+import com.mehtasankets.mmflow.domain.ReprocessTarget
+import java.sql.Connection
 import java.sql.ResultSet
 import java.time.Instant
 
@@ -125,6 +128,82 @@ class SmsDao(private val db: Db) {
             statement.setString(1, error)
             statement.setInt(2, maxAttempts)
             statement.setLong(3, id)
+            statement.executeUpdate() > 0
+        }
+    }
+
+    fun findAuditForSheet(expenseSheetName: String, since: Instant): List<RawSmsAudit> {
+        val rows = db.withConnection { connection ->
+            connection.prepareStatement(
+                """
+                SELECT r.id, r.sender, r.body, r.received_at, r.status, r.filter_reason
+                FROM raw_sms r
+                JOIN devices d ON d.id = r.device_id
+                WHERE d.expense_sheet_name = ?
+                  AND r.status IN ('FILTERED', 'NOT_TRANSACTION', 'FAILED')
+                """.trimIndent()
+            ).use { statement ->
+                statement.setString(1, expenseSheetName)
+                statement.executeQuery().use { rs ->
+                    val audits = mutableListOf<RawSmsAudit>()
+                    while (rs.next()) {
+                        audits.add(
+                            RawSmsAudit(
+                                id = rs.getLong("id"),
+                                sender = rs.getString("sender"),
+                                body = rs.getString("body"),
+                                receivedAt = Instant.parse(rs.getString("received_at")),
+                                status = rs.getString("status"),
+                                filterReason = rs.getString("filter_reason")
+                            )
+                        )
+                    }
+                    audits
+                }
+            }
+        }
+        return rows
+            .filter { !it.receivedAt.isBefore(since) }
+            .sortedWith(compareByDescending<RawSmsAudit> { it.receivedAt }.thenByDescending { it.id })
+    }
+
+    internal fun findReprocessTarget(connection: Connection, id: Long): ReprocessTarget? {
+        return connection.prepareStatement(
+            """
+            SELECT r.id, r.status, d.expense_sheet_name,
+                   EXISTS(SELECT 1 FROM expense_candidates c WHERE c.raw_sms_id = r.id) AS has_candidate
+            FROM raw_sms r
+            JOIN devices d ON d.id = r.device_id
+            WHERE r.id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setLong(1, id)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) {
+                    ReprocessTarget(
+                        id = rs.getLong("id"),
+                        expenseSheetName = rs.getString("expense_sheet_name"),
+                        status = rs.getString("status"),
+                        hasCandidate = rs.getInt("has_candidate") == 1
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    internal fun requeue(connection: Connection, id: Long): Boolean {
+        return connection.prepareStatement(
+            """
+            UPDATE raw_sms
+            SET status = 'NEW', attempts = 0, filter_reason = NULL, last_error = NULL
+            WHERE id = ?
+              AND status IN ('FILTERED', 'NOT_TRANSACTION', 'FAILED')
+              AND NOT EXISTS (SELECT 1 FROM expense_candidates c WHERE c.raw_sms_id = raw_sms.id)
+            """.trimIndent()
+        ).use { statement ->
+            statement.setLong(1, id)
             statement.executeUpdate() > 0
         }
     }

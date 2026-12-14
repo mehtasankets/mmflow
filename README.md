@@ -87,7 +87,7 @@ Access the site at http://mmflow.mehtasanket-dev.in/
 
 ### SMS ingestion deployment
 
-Phase A collects SMS into `raw_sms`; Phase B adds the background processor that turns those rows into `expense_candidates`. Both run in the same backend image.
+Phase A collects SMS into `raw_sms`; Phase B adds the background processor that turns those rows into `expense_candidates`; Phase C adds the review API. All run in the same backend image.
 
 1. **Back up production, then rehearse the migration on a copy.** Never point the new build at the production file first.
    ```
@@ -132,6 +132,21 @@ Phase A collects SMS into `raw_sms`; Phase B adds the background processor that 
    cd backend && LLM_API_KEY=... LLM_MODEL=... LLM_API_STYLE=openai \
      LLM_BASE_URL=https://api.openai.com/v1 LLM_REASONING_EFFORT=none ./gradlew llmTest
    ```
+
+#### Review API (Phase C)
+
+No migration and no new environment variables. Deploying the backend is enough; the routes use the normal session auth and require access to the sheet.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/expense/candidates?expenseSheetName=...&status=PENDING&limit=200` | List candidates with their original SMS |
+| `GET` | `/expense/candidates/count?expenseSheetName=...` | Pending badge count, total and by `paidBy` |
+| `POST` | `/expense/candidates/approve` | Approve one or more candidates: `[{ "id": 42, "description": "..." }]` |
+| `POST` | `/expense/candidates/ignore` | Ignore candidates: `{ "ids": [43, 44] }` |
+| `GET` | `/expense/candidates/filtered?expenseSheetName=...&days=7` | Audit prefiltered, non-transaction and failed rows |
+| `POST` | `/expense/candidates/reprocess` | Requeue rows for processing: `{ "rawSmsIds": [101] }` |
+
+Approve creates the `expenses` row and updates `merchant_categories` in one transaction. Only `PENDING` candidates can be approved or ignored, so a repeated request returns `409` and changes nothing. A `REFUND` candidate must have a category and is stored with a negative amount.
 
 ### Copy over file from oracle cloud to windows machine
 Run following command on powershell

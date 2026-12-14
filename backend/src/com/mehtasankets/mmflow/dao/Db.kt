@@ -159,6 +159,45 @@ class Db(
         }
     }
 
+    internal fun insertExpense(connection: Connection, expense: Expense): Long {
+        connection.prepareStatement(
+            """
+            INSERT INTO expenses (expense_sheet_name, date, description, category, paid_by, amount)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, expense.expenseSheetName)
+            statement.setString(2, expense.date.toString())
+            statement.setString(3, expense.description)
+            statement.setString(4, expense.category)
+            statement.setString(5, expense.paidBy)
+            statement.setDouble(6, expense.amount)
+            statement.executeUpdate()
+        }
+        connection.createStatement().use { statement ->
+            statement.executeQuery("SELECT last_insert_rowid()").use { rs ->
+                rs.next()
+                return rs.getLong(1)
+            }
+        }
+    }
+
+    internal fun canAccessSheet(connection: Connection, user: User, sheetName: String): Boolean {
+        connection.prepareStatement(
+            "SELECT user_identity, shared_with FROM expense_sheets WHERE name = ?"
+        ).use { statement ->
+            statement.setString(1, sheetName)
+            statement.executeQuery().use { rs ->
+                if (!rs.next()) {
+                    return false
+                }
+                val owner = rs.getString("user_identity")
+                val sharedWith = rs.getString("shared_with")?.split("###") ?: emptyList()
+                return owner == user.identity || sharedWith.contains(user.identity)
+            }
+        }
+    }
+
     fun updateExpenses(expenses: List<Expense>): Int {
         val query = """
             UPDATE expenses 

@@ -1,5 +1,6 @@
 package com.mehtasankets.mmflow.dao
 
+import com.mehtasankets.mmflow.domain.CandidateWithSms
 import com.mehtasankets.mmflow.domain.ExpenseCandidate
 import java.sql.Connection
 import java.sql.ResultSet
@@ -23,7 +24,11 @@ class CandidateDao(private val db: Db) {
     }
 
     fun findById(id: Long): ExpenseCandidate? = db.withConnection { connection ->
-        connection.prepareStatement(
+        findById(connection, id)
+    }
+
+    internal fun findById(connection: Connection, id: Long): ExpenseCandidate? {
+        return connection.prepareStatement(
             """
             SELECT id, raw_sms_id, expense_sheet_name, paid_by, date, amount, direction,
                    merchant, merchant_key, description, category, instrument, txn_ref,
@@ -73,6 +78,116 @@ class CandidateDao(private val db: Db) {
                 }
                 rows
             }
+        }
+    }
+
+    fun findWithSms(expenseSheetName: String, status: String, limit: Int): List<CandidateWithSms> =
+        db.withConnection { connection ->
+            connection.prepareStatement(
+                """
+                SELECT c.id, c.raw_sms_id, c.expense_sheet_name, c.paid_by, c.date, c.amount,
+                       c.direction, c.merchant, c.merchant_key, c.description, c.category,
+                       c.instrument, c.txn_ref, c.confidence, c.note, c.suggestion,
+                       c.related_candidate_id, c.status, c.expense_id, c.created_at,
+                       c.reviewed_at, c.reviewed_by,
+                       r.sender AS sms_sender, r.body AS sms_body, r.received_at AS sms_received_at
+                FROM expense_candidates c
+                JOIN raw_sms r ON r.id = c.raw_sms_id
+                WHERE c.expense_sheet_name = ? AND c.status = ?
+                ORDER BY c.date DESC, c.id DESC
+                LIMIT ?
+                """.trimIndent()
+            ).use { statement ->
+                statement.setString(1, expenseSheetName)
+                statement.setString(2, status)
+                statement.setInt(3, limit)
+                statement.executeQuery().use { rs ->
+                    val rows = mutableListOf<CandidateWithSms>()
+                    while (rs.next()) {
+                        rows.add(
+                            CandidateWithSms(
+                                candidate = readCandidate(rs),
+                                sender = rs.getString("sms_sender"),
+                                body = rs.getString("sms_body"),
+                                receivedAt = Instant.parse(rs.getString("sms_received_at"))
+                            )
+                        )
+                    }
+                    rows
+                }
+            }
+        }
+
+    fun countPendingByPaidBy(expenseSheetName: String): Map<String, Int> = db.withConnection { connection ->
+        connection.prepareStatement(
+            """
+            SELECT paid_by, COUNT(*) AS candidate_count FROM expense_candidates
+            WHERE expense_sheet_name = ? AND status = 'PENDING'
+            GROUP BY paid_by
+            ORDER BY paid_by
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, expenseSheetName)
+            statement.executeQuery().use { rs ->
+                val counts = linkedMapOf<String, Int>()
+                while (rs.next()) {
+                    counts[rs.getString("paid_by")] = rs.getInt("candidate_count")
+                }
+                counts
+            }
+        }
+    }
+
+    internal fun markApproved(
+        connection: Connection,
+        id: Long,
+        expenseId: Long,
+        date: Instant,
+        description: String,
+        category: String?,
+        amount: Double,
+        paidBy: String,
+        reviewedAt: Instant,
+        reviewedBy: String
+    ): Boolean {
+        return connection.prepareStatement(
+            """
+            UPDATE expense_candidates
+            SET status = 'APPROVED', expense_id = ?, date = ?, description = ?, category = ?,
+                amount = ?, paid_by = ?, reviewed_at = ?, reviewed_by = ?
+            WHERE id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setLong(1, expenseId)
+            statement.setString(2, date.toString())
+            statement.setString(3, description)
+            statement.setString(4, category)
+            statement.setDouble(5, amount)
+            statement.setString(6, paidBy)
+            statement.setString(7, reviewedAt.toString())
+            statement.setString(8, reviewedBy)
+            statement.setLong(9, id)
+            statement.executeUpdate() > 0
+        }
+    }
+
+    internal fun markIgnored(
+        connection: Connection,
+        id: Long,
+        reviewedAt: Instant,
+        reviewedBy: String
+    ): Boolean {
+        return connection.prepareStatement(
+            """
+            UPDATE expense_candidates
+            SET status = 'IGNORED', reviewed_at = ?, reviewed_by = ?
+            WHERE id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, reviewedAt.toString())
+            statement.setString(2, reviewedBy)
+            statement.setLong(3, id)
+            statement.executeUpdate() > 0
         }
     }
 
