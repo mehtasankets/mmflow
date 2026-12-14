@@ -374,7 +374,8 @@ private fun Application.startSmsProcessorIfEnabled(testing: Boolean) {
             baseUrl = baseUrl,
             apiStyle = apiStyle,
             reasoningEffort = reasoningEffort
-        )
+        ),
+        db
     )
 
     val job = launch(Dispatchers.IO) {

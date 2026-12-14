@@ -26,6 +26,25 @@ class MerchantDao(private val db: Db) {
             }
         }
 
+    internal fun trustedCategory(
+        connection: Connection,
+        expenseSheetName: String,
+        merchantKey: String
+    ): String? {
+        return connection.prepareStatement(
+            """
+            SELECT category, hits FROM merchant_categories
+            WHERE expense_sheet_name = ? AND merchant_key = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, expenseSheetName)
+            statement.setString(2, merchantKey)
+            statement.executeQuery().use { rs ->
+                if (rs.next() && rs.getInt("hits") >= 2) rs.getString("category") else null
+            }
+        }
+    }
+
     internal fun upsertCategory(
         connection: Connection,
         expenseSheetName: String,

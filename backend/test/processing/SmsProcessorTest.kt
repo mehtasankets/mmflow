@@ -212,6 +212,46 @@ class SmsProcessorTest {
     }
 
     @Test
+    fun `a repeated transaction is suggested as a duplicate`() {
+        insertRaw("Rs.450.00 debited from a/c XX1234 at SWIGGY.")
+        insertRaw("Rs.450.00 debited from a/c XX1234 at SWIGGY.")
+        val fake = FakeLlmClient { transaction() }
+
+        runBlocking { processor(fake).runOnce() }
+
+        val candidates = candidateDao.findAll().sortedBy { it.id }
+        assertEquals(2, candidates.size)
+        assertEquals("ADD", candidates[0].suggestion)
+        assertEquals("IGNORE_DUPLICATE", candidates[1].suggestion)
+        assertEquals(candidates[0].id, candidates[1].relatedCandidateId)
+    }
+
+    @Test
+    fun `a transfer between devices is marked on both candidates`() {
+        insertRaw("Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
+        DeviceProvisioner.create(db, "device-2", owner, "Spouse", sheet)
+        insertRaw("Rs.450.00 credited to a/c XX9876 from VPA ramesh@okaxis.", deviceId = "device-2")
+
+        val fake = FakeLlmClient { input ->
+            if (input.paidBy == "Sanket") {
+                transaction(merchant = "Ramesh", txnRef = null).copy(direction = "DEBIT")
+            } else {
+                transaction(merchant = "Ramesh", txnRef = null).copy(direction = "CREDIT")
+            }
+        }
+
+        runBlocking { processor(fake).runOnce() }
+
+        val candidates = candidateDao.findAll().associateBy { it.paidBy }
+        val debit = candidates.getValue("Sanket")
+        val credit = candidates.getValue("Spouse")
+        assertEquals("IGNORE_TRANSFER", debit.suggestion)
+        assertEquals("IGNORE_TRANSFER", credit.suggestion)
+        assertEquals(credit.id, debit.relatedCandidateId)
+        assertEquals(debit.id, credit.relatedCandidateId)
+    }
+
+    @Test
     fun `only twenty rows are processed per run`() {
         repeat(21) { index ->
             insertRaw("Rs.${100 + index}.00 debited from a/c XX1234.")
@@ -247,10 +287,10 @@ class SmsProcessorTest {
         assertTrue(candidateDao.findAll().isEmpty())
     }
 
-    private fun insertRaw(body: String): com.mehtasankets.mmflow.domain.RawSms {
+    private fun insertRaw(body: String, deviceId: String = "device-1"): com.mehtasankets.mmflow.domain.RawSms {
         nextDedupe++
         smsDao.insertRawSms(
-            deviceId = "device-1",
+            deviceId = deviceId,
             sender = "AX-HDFCBK-S",
             body = body,
             receivedAt = receivedAt,
@@ -267,6 +307,7 @@ class SmsProcessorTest {
             candidateDao,
             MerchantDao(db),
             fake,
+            db,
             clock = { Instant.parse("2026-11-28T06:00:00Z") }
         )
     }
@@ -274,7 +315,8 @@ class SmsProcessorTest {
     private fun transaction(
         merchant: String? = "Swiggy",
         description: String? = "Swiggy order",
-        category: String? = "Groceries"
+        category: String? = "Groceries",
+        txnRef: String? = "433211223344"
     ): Extraction {
         return Extraction(
             isTransaction = true,
@@ -285,7 +327,7 @@ class SmsProcessorTest {
             description = description,
             category = category,
             instrument = "UPI",
-            txnRef = "433211223344",
+            txnRef = txnRef,
             kind = "PURCHASE",
             confidence = 0.9,
             note = null

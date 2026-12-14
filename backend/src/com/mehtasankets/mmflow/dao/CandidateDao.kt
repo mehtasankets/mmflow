@@ -7,6 +7,8 @@ import java.sql.ResultSet
 import java.sql.Types
 import java.time.Instant
 
+data class CandidateMatch(val id: Long, val date: Instant)
+
 class CandidateDao(private val db: Db) {
     fun insert(candidate: ExpenseCandidate): Long = db.withTransaction { connection ->
         insertCandidate(connection, candidate)
@@ -199,6 +201,141 @@ class CandidateDao(private val db: Db) {
         }
     }
 
+    internal fun findByTxnRef(
+        connection: Connection,
+        expenseSheetName: String,
+        txnRef: String
+    ): CandidateMatch? {
+        return connection.prepareStatement(
+            """
+            SELECT id, date FROM expense_candidates
+            WHERE expense_sheet_name = ? AND status <> 'IGNORED' AND txn_ref = ?
+            ORDER BY id ASC
+            LIMIT 1
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, expenseSheetName)
+            statement.setString(2, txnRef)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) CandidateMatch(rs.getLong("id"), Instant.parse(rs.getString("date"))) else null
+            }
+        }
+    }
+
+    internal fun findAmountMatches(
+        connection: Connection,
+        expenseSheetName: String,
+        amount: Double,
+        direction: String,
+        paidBy: String
+    ): List<CandidateMatch> {
+        return connection.prepareStatement(
+            """
+            SELECT id, date FROM expense_candidates
+            WHERE expense_sheet_name = ? AND status <> 'IGNORED'
+              AND amount = ? AND direction = ? AND paid_by = ?
+            ORDER BY id ASC
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, expenseSheetName)
+            statement.setDouble(2, amount)
+            statement.setString(3, direction)
+            statement.setString(4, paidBy)
+            statement.executeQuery().use { rs ->
+                val matches = mutableListOf<CandidateMatch>()
+                while (rs.next()) {
+                    matches.add(CandidateMatch(rs.getLong("id"), Instant.parse(rs.getString("date"))))
+                }
+                matches
+            }
+        }
+    }
+
+    internal fun findTransferCounterparts(
+        connection: Connection,
+        expenseSheetName: String,
+        amount: Double,
+        direction: String,
+        deviceId: String
+    ): List<CandidateMatch> {
+        return connection.prepareStatement(
+            """
+            SELECT c.id, c.date FROM expense_candidates c
+            JOIN raw_sms r ON r.id = c.raw_sms_id
+            WHERE c.expense_sheet_name = ? AND c.status <> 'IGNORED'
+              AND c.amount = ? AND c.direction <> ? AND r.device_id <> ?
+            ORDER BY c.id ASC
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, expenseSheetName)
+            statement.setDouble(2, amount)
+            statement.setString(3, direction)
+            statement.setString(4, deviceId)
+            statement.executeQuery().use { rs ->
+                val matches = mutableListOf<CandidateMatch>()
+                while (rs.next()) {
+                    matches.add(CandidateMatch(rs.getLong("id"), Instant.parse(rs.getString("date"))))
+                }
+                matches
+            }
+        }
+    }
+
+    internal fun applyPostProcessing(
+        connection: Connection,
+        id: Long,
+        category: String?,
+        suggestion: String,
+        relatedCandidateId: Long?,
+        note: String?
+    ) {
+        connection.prepareStatement(
+            """
+            UPDATE expense_candidates
+            SET category = ?, suggestion = ?, related_candidate_id = ?, note = ?
+            WHERE id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, category)
+            statement.setString(2, suggestion)
+            if (relatedCandidateId == null) {
+                statement.setNull(3, Types.INTEGER)
+            } else {
+                statement.setLong(3, relatedCandidateId)
+            }
+            statement.setString(4, note)
+            statement.setLong(5, id)
+            statement.executeUpdate()
+        }
+    }
+
+    internal fun markTransferCounterpart(
+        connection: Connection,
+        counterpartId: Long,
+        currentCandidateId: Long
+    ): Boolean {
+        return connection.prepareStatement(
+            """
+            UPDATE expense_candidates
+            SET suggestion = 'IGNORE_TRANSFER', related_candidate_id = ?
+            WHERE id = ? AND status = 'PENDING' AND suggestion = 'ADD'
+            """.trimIndent()
+        ).use { statement ->
+            statement.setLong(1, currentCandidateId)
+            statement.setLong(2, counterpartId)
+            statement.executeUpdate() > 0
+        }
+    }
+
+    internal fun markRawSmsParsed(connection: Connection, rawSmsId: Long) {
+        connection.prepareStatement(
+            "UPDATE raw_sms SET status = 'PARSED' WHERE id = ?"
+        ).use { statement ->
+            statement.setLong(1, rawSmsId)
+            statement.executeUpdate()
+        }
+    }
+
     fun findCategories(expenseSheetName: String): List<String> = db.withConnection { connection ->
         connection.prepareStatement(
             """
@@ -218,7 +355,7 @@ class CandidateDao(private val db: Db) {
         }
     }
 
-    private fun insertCandidate(connection: Connection, candidate: ExpenseCandidate): Long {
+    internal fun insertCandidate(connection: Connection, candidate: ExpenseCandidate): Long {
         connection.prepareStatement(
             """
             INSERT INTO expense_candidates
