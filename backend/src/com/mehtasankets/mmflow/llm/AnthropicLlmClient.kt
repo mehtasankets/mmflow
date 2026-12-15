@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -12,7 +13,15 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Locale
 
-class LlmException(message: String) : RuntimeException(message)
+open class LlmException(message: String) : RuntimeException(message)
+
+class LlmProviderException(message: String, cause: Throwable? = null) : LlmException(message) {
+    init {
+        if (cause != null) {
+            initCause(cause)
+        }
+    }
+}
 
 class AnthropicLlmClient(
     private val objectMapper: ObjectMapper,
@@ -37,7 +46,18 @@ class AnthropicLlmClient(
             .build()
 
         for (attempt in 0..3) {
-            val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            val response = try {
+                httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            } catch (e: IOException) {
+                if (attempt < 3) {
+                    retryWaiter(BACKOFF_MILLIS[attempt])
+                    continue
+                }
+                throw LlmProviderException("LLM request failed after retries", e)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw LlmProviderException("LLM request was interrupted", e)
+            }
             if (response.statusCode() == 200) {
                 return@withContext parseResponse(response.body(), input.categories)
             }
@@ -46,9 +66,9 @@ class AnthropicLlmClient(
                 retryWaiter(retryAfterMillis(retryAfter) ?: BACKOFF_MILLIS[attempt])
                 continue
             }
-            throw LlmException("LLM request failed with status ${response.statusCode()}")
+            throw LlmProviderException("LLM request failed with status ${response.statusCode()}")
         }
-        throw LlmException("LLM request failed after retries")
+        throw LlmProviderException("LLM request failed after retries")
     }
 
     private fun buildRequestBody(input: ExtractionInput): String {

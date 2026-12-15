@@ -97,6 +97,28 @@ class AnthropicLlmClientTest {
     }
 
     @Test
+    fun `retries io failures with the same backoff`() {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val waits = mutableListOf<Long>()
+        val unreachable = AnthropicLlmClient(
+            objectMapper = objectMapper,
+            apiKey = "test-key",
+            model = "test-model",
+            baseUrl = "http://127.0.0.1:$port",
+            httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2))
+                .build(),
+            retryWaiter = { waits.add(it) },
+            prompt = "system prompt"
+        )
+
+        assertFailsWith<LlmProviderException> {
+            runBlocking { unreachable.extract(input()) }
+        }
+        assertEquals(listOf(2000L, 4000L, 8000L), waits)
+    }
+
+    @Test
     fun `gives up after three retries`() {
         repeat(4) { responses.addLast(FakeResponse(500, "{}")) }
         val waits = mutableListOf<Long>()

@@ -166,6 +166,38 @@ class SmsProcessorTest {
     }
 
     @Test
+    fun `a provider error leaves rows new without charging attempts`() {
+        val rawSms = insertRaw("Rs.450.00 debited from a/c XX1234 at SWIGGY.")
+        val fake = FakeLlmClient { throw com.mehtasankets.mmflow.llm.LlmProviderException("503") }
+
+        assertFailsWith<com.mehtasankets.mmflow.llm.LlmProviderException> {
+            runBlocking { processor(fake).runOnce() }
+        }
+
+        val row = smsDao.findById(rawSms.id)!!
+        assertEquals("NEW", row.status)
+        assertEquals(0, row.attempts)
+        assertNull(row.lastError)
+        assertTrue(candidateDao.findAll().isEmpty())
+    }
+
+    @Test
+    fun `cancellation leaves the row new without charging attempts`() {
+        val rawSms = insertRaw("Rs.450.00 debited from a/c XX1234 at SWIGGY.")
+        val fake = FakeLlmClient { throw java.util.concurrent.CancellationException("stop") }
+
+        assertFailsWith<java.util.concurrent.CancellationException> {
+            runBlocking { processor(fake).runOnce() }
+        }
+
+        val row = smsDao.findById(rawSms.id)!!
+        assertEquals("NEW", row.status)
+        assertEquals(0, row.attempts)
+        assertNull(row.lastError)
+        assertTrue(candidateDao.findAll().isEmpty())
+    }
+
+    @Test
     fun `a transaction without a direction is recorded as a failure`() {
         val rawSms = insertRaw("Rs.450.00 debited from a/c XX1234 at SWIGGY.")
         val fake = FakeLlmClient { transaction().copy(direction = null) }

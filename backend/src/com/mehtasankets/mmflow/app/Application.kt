@@ -354,7 +354,7 @@ private fun Application.startSmsProcessorIfEnabled(testing: Boolean) {
         AnthropicLlmClient(objectMapper, apiKey, model, baseUrl)
     )
 
-    val job = launch(Dispatchers.Default) {
+    val job = launch(Dispatchers.IO) {
         while (isActive) {
             runCatching { processor.runOnce() }
                 .onFailure { environment.log.error("SMS processor run failed", it) }

@@ -6,7 +6,7 @@ package com.mehtasankets.mmflow.processing
  */
 object Redactor {
     private val BALANCE_PHRASES = Regex(
-        "(?i)\\b(avl bal|avbl bal|available balance|bal\\s*:|balance\\s*:)",
+        "(?i)\\b(?:avl\\.?\\s*bal|avbl\\.?\\s*bal|available\\s+bal(?:ance)?|bal|balance)\\b\\s*[:.]?",
         RegexOption.IGNORE_CASE
     )
     private val AMOUNT = Regex("(?i)(rs\\.?|inr|₹)\\s?[\\d,]+(\\.\\d{1,2})?")
@@ -15,7 +15,10 @@ object Redactor {
     private val GROUPED_CARD_NUMBER = Regex("\\b(?:\\d{4}[ -]){1,3}\\d{4}\\b")
     private val DIGIT_RUN = Regex("\\d{8,}")
     private val AMOUNT_CONTEXT = Regex("(?i)(rs\\.?|inr|₹)\\s?$")
-    private val REFERENCE_CONTEXT = Regex("(?i)\\b(ref|rrn|utr|txn|transaction|upi)\\b[^\\d]{0,40}$")
+    private val REFERENCE_CONTEXT = Regex("(?i)\\b(?:ref|rrn|utr)(?:\\s*no\\.?)?[\\s:]*$")
+    private val ACCOUNT_CONTEXT = Regex(
+        "(?i)\\b(?:a/c|acct|account|card)(?:\\s*(?:no\\.?|number|ending))?[\\s:]*$"
+    )
 
     fun redact(body: String): String {
         var result = removeBalances(body)
@@ -66,8 +69,9 @@ object Redactor {
             val start = match.range.first
             val before = text.substring(maxOf(0, start - 40), start)
             val isAmount = AMOUNT_CONTEXT.containsMatchIn(before)
+            val isAccount = ACCOUNT_CONTEXT.containsMatchIn(before)
             val isReference = REFERENCE_CONTEXT.containsMatchIn(before)
-            if (isAmount || isReference) {
+            if (isAmount || (isReference && !isAccount)) {
                 return@forEach
             }
             val digits = match.value.filter { it.isDigit() }

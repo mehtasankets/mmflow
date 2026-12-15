@@ -9,6 +9,8 @@ import com.mehtasankets.mmflow.domain.RawSms
 import com.mehtasankets.mmflow.llm.ExtractionInput
 import com.mehtasankets.mmflow.llm.LlmClient
 import com.mehtasankets.mmflow.llm.LlmException
+import com.mehtasankets.mmflow.llm.LlmProviderException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -83,6 +85,11 @@ class SmsProcessor(
                 createdAt = clock()
             )
             candidateDao.insertAndMarkRawParsed(candidate)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: LlmProviderException) {
+            // A provider outage is not this row's fault. Stop the run so the row stays NEW.
+            throw e
         } catch (e: Exception) {
             smsDao.recordFailure(rawSms.id, safeError(e))
         }

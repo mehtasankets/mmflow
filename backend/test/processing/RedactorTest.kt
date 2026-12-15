@@ -69,6 +69,28 @@ class RedactorTest {
     }
 
     @Test
+    fun `masks an account number even when the sms says UPI before it`() {
+        val redacted = Redactor.redact("UPI debit from A/c 123456781234 for Rs 450")
+
+        assertTrue(redacted.contains("XXXXXXXX1234"))
+        assertFalse(redacted.contains("12345678"))
+    }
+
+    @Test
+    fun `removes avl dot bal and available bal variants`() {
+        val avlDot = Redactor.redact("Rs.450.00 debited from a/c XX1234. Avl. Bal Rs 1,234.00.")
+        assertFalse(avlDot.contains("1,234"))
+        assertFalse(avlDot.contains("Avl"))
+
+        val available = Redactor.redact("Rs.450.00 debited from a/c XX1234. Available Bal INR 500.")
+        assertFalse(available.contains("500"))
+        assertFalse(available.contains("Available"))
+
+        val shortBal = Redactor.redact("Rs.450.00 debited from a/c XX1234. Bal Rs. 5000.00")
+        assertFalse(shortBal.contains("5000"))
+    }
+
+    @Test
     fun `keeps large amounts`() {
         val redacted = Redactor.redact("Rs.12345678 debited from a/c XX1234.")
 
