@@ -17,8 +17,7 @@ data class ApproveRequest(
     val description: String? = null,
     val category: String? = null,
     val amount: Double? = null,
-    val date: Instant? = null,
-    val paidBy: String? = null
+    val date: Instant? = null
 )
 
 data class IgnoreRequest(val ids: List<Long> = emptyList())
@@ -114,34 +113,23 @@ class ReviewService(
                 val date = request.date ?: candidate.date
                 val description = request.description ?: candidate.description
                 val category = request.category ?: candidate.category
-                val paidBy = request.paidBy ?: candidate.paidBy
+                val paidBy = candidate.paidBy
                 val amount = abs(request.amount ?: candidate.amount)
                 val isRefund = candidate.suggestion == "REFUND"
 
                 if (amount <= 0.0) {
                     throw ReviewException(ReviewFailure.BAD_REQUEST, "candidate ${request.id} needs a positive amount")
                 }
-                if (isRefund && category.isNullOrBlank()) {
-                    throw ReviewException(ReviewFailure.BAD_REQUEST, "refund candidate ${request.id} needs a category")
+                if (category.isNullOrBlank()) {
+                    throw ReviewException(ReviewFailure.BAD_REQUEST, "candidate ${request.id} needs a category")
                 }
 
-                val expenseId = db.insertExpense(
-                    connection,
-                    Expense(
-                        expenseSheetName = candidate.expenseSheetName,
-                        date = date,
-                        description = description,
-                        category = category ?: "",
-                        paidBy = paidBy,
-                        amount = if (isRefund) -amount else amount
-                    )
-                )
-
+                // Claim the row atomically. A concurrent approve of the same candidate updates 0 rows
+                // and gets a 409 instead of a SQLITE_BUSY 500.
                 val reviewedAt = now()
-                candidateDao.markApproved(
+                val claimed = candidateDao.markApproved(
                     connection = connection,
                     id = request.id,
-                    expenseId = expenseId,
                     date = date,
                     description = description,
                     category = category,
@@ -150,8 +138,24 @@ class ReviewService(
                     reviewedAt = reviewedAt,
                     reviewedBy = reviewer(user)
                 )
+                if (!claimed) {
+                    throw ReviewException(ReviewFailure.CONFLICT, "candidate ${request.id} is not pending")
+                }
 
-                if (!category.isNullOrBlank() && !candidate.merchantKey.isNullOrBlank()) {
+                val expenseId = db.insertExpense(
+                    connection,
+                    Expense(
+                        expenseSheetName = candidate.expenseSheetName,
+                        date = date,
+                        description = description,
+                        category = category,
+                        paidBy = paidBy,
+                        amount = if (isRefund) -amount else amount
+                    )
+                )
+                candidateDao.markExpenseId(connection, request.id, expenseId)
+
+                if (!candidate.merchantKey.isNullOrBlank()) {
                     merchantDao.upsertCategory(
                         connection = connection,
                         expenseSheetName = candidate.expenseSheetName,

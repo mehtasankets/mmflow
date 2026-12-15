@@ -132,8 +132,8 @@ class SmsDao(private val db: Db) {
         }
     }
 
-    fun findAuditForSheet(expenseSheetName: String, since: Instant): List<RawSmsAudit> {
-        val rows = db.withConnection { connection ->
+    fun findAuditForSheet(expenseSheetName: String, since: Instant, limit: Int = 500): List<RawSmsAudit> {
+        return db.withConnection { connection ->
             connection.prepareStatement(
                 """
                 SELECT r.id, r.sender, r.body, r.received_at, r.status, r.filter_reason
@@ -141,9 +141,14 @@ class SmsDao(private val db: Db) {
                 JOIN devices d ON d.id = r.device_id
                 WHERE d.expense_sheet_name = ?
                   AND r.status IN ('FILTERED', 'NOT_TRANSACTION', 'FAILED')
+                  AND r.received_at >= ?
+                ORDER BY r.received_at DESC, r.id DESC
+                LIMIT ?
                 """.trimIndent()
             ).use { statement ->
                 statement.setString(1, expenseSheetName)
+                statement.setString(2, since.toString())
+                statement.setInt(3, limit)
                 statement.executeQuery().use { rs ->
                     val audits = mutableListOf<RawSmsAudit>()
                     while (rs.next()) {
@@ -162,9 +167,6 @@ class SmsDao(private val db: Db) {
                 }
             }
         }
-        return rows
-            .filter { !it.receivedAt.isBefore(since) }
-            .sortedWith(compareByDescending<RawSmsAudit> { it.receivedAt }.thenByDescending { it.id })
     }
 
     internal fun findReprocessTarget(connection: Connection, id: Long): ReprocessTarget? {

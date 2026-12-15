@@ -141,7 +141,6 @@ class CandidateDao(private val db: Db) {
     internal fun markApproved(
         connection: Connection,
         id: Long,
-        expenseId: Long,
         date: Instant,
         description: String,
         category: String?,
@@ -153,20 +152,29 @@ class CandidateDao(private val db: Db) {
         return connection.prepareStatement(
             """
             UPDATE expense_candidates
-            SET status = 'APPROVED', expense_id = ?, date = ?, description = ?, category = ?,
+            SET status = 'APPROVED', date = ?, description = ?, category = ?,
                 amount = ?, paid_by = ?, reviewed_at = ?, reviewed_by = ?
-            WHERE id = ?
+            WHERE id = ? AND status = 'PENDING'
             """.trimIndent()
         ).use { statement ->
+            statement.setString(1, date.toString())
+            statement.setString(2, description)
+            statement.setString(3, category)
+            statement.setDouble(4, amount)
+            statement.setString(5, paidBy)
+            statement.setString(6, reviewedAt.toString())
+            statement.setString(7, reviewedBy)
+            statement.setLong(8, id)
+            statement.executeUpdate() > 0
+        }
+    }
+
+    internal fun markExpenseId(connection: Connection, id: Long, expenseId: Long): Boolean {
+        return connection.prepareStatement(
+            "UPDATE expense_candidates SET expense_id = ? WHERE id = ?"
+        ).use { statement ->
             statement.setLong(1, expenseId)
-            statement.setString(2, date.toString())
-            statement.setString(3, description)
-            statement.setString(4, category)
-            statement.setDouble(5, amount)
-            statement.setString(6, paidBy)
-            statement.setString(7, reviewedAt.toString())
-            statement.setString(8, reviewedBy)
-            statement.setLong(9, id)
+            statement.setLong(2, id)
             statement.executeUpdate() > 0
         }
     }

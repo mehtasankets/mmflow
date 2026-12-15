@@ -238,6 +238,61 @@ class CandidateRoutesTest {
     }
 
     @Test
+    fun `approve twice against the same database inserts one expense`() {
+        addUser("owner-session", ownerIdentity)
+        val candidate = seedCandidate(category = "Groceries")
+
+        withApp {
+            val first = perform(
+                HttpMethod.Post,
+                "/expense/candidates/approve",
+                sessionId = "owner-session",
+                body = json(listOf(mapOf("id" to candidate.id)))
+            )
+            assertEquals(HttpStatusCode.OK, first.response.status())
+
+            // A second reviewer can load the PENDING row before the first commit; the guarded
+            // update must still reject the duplicate approval instead of hitting SQLITE_BUSY.
+            val second = perform(
+                HttpMethod.Post,
+                "/expense/candidates/approve",
+                sessionId = "owner-session",
+                body = json(listOf(mapOf("id" to candidate.id)))
+            )
+            assertEquals(HttpStatusCode.Conflict, second.response.status())
+            assertEquals(1, expensesFor(sheet).size)
+            assertEquals("APPROVED", CandidateDao(db).findById(candidate.id!!)!!.status)
+        }
+    }
+
+    @Test
+    fun `approve with a blank final category gets 400`() {
+        addUser("owner-session", ownerIdentity)
+        val withBlankCategory = seedCandidate(category = "Groceries")
+        val withoutCategory = seedCandidate(category = null)
+
+        withApp {
+            val blankOverride = perform(
+                HttpMethod.Post,
+                "/expense/candidates/approve",
+                sessionId = "owner-session",
+                body = json(listOf(mapOf("id" to withBlankCategory.id, "category" to "  ")))
+            )
+            assertEquals(HttpStatusCode.BadRequest, blankOverride.response.status())
+
+            val nullCategory = perform(
+                HttpMethod.Post,
+                "/expense/candidates/approve",
+                sessionId = "owner-session",
+                body = json(listOf(mapOf("id" to withoutCategory.id)))
+            )
+            assertEquals(HttpStatusCode.BadRequest, nullCategory.response.status())
+            assertEquals(0, expensesFor(sheet).size)
+            assertEquals("PENDING", CandidateDao(db).findById(withBlankCategory.id!!)!!.status)
+        }
+    }
+
+    @Test
     fun `approve is all or nothing and denies inaccessible sheets`() {
         addUser("owner-session", ownerIdentity)
         addUser("intruder-session", "intruder")
