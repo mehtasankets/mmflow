@@ -203,6 +203,24 @@ class IngestRoutesTest {
     }
 
     @Test
+    fun `epoch seconds are accepted for receivedAt`() {
+        val seconds = 1795852260L
+        val item = sms(
+            body = "Rs.100.00 debited from a/c XX1234.",
+            receivedAt = seconds
+        )
+
+        withApp {
+            val response = postSms(json(item))
+            assertEquals(HttpStatusCode.Accepted, response.response.status())
+            assertEquals(
+                Instant.ofEpochSecond(seconds),
+                SmsDao(db).findAll().single().receivedAt
+            )
+        }
+    }
+
+    @Test
     fun `rate limit returns 429 without storing the over-limit request`() {
         ingestRateLimiter = IngestRateLimiter(limit = 2)
 

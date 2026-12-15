@@ -45,7 +45,9 @@ val objectMapper: ObjectMapper = ObjectMapper()
     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 var db = Db()
 val loggedInUsersCache = ConcurrentHashMap<String, User>()
-var ingestRateLimiter = IngestRateLimiter()
+var ingestRateLimiter = IngestRateLimiter(
+    limit = System.getenv("INGEST_RATE_LIMIT_PER_HOUR")?.toIntOrNull()?.coerceAtLeast(1) ?: 600
+)
 var verifier: GoogleIdTokenVerifier =
     GoogleIdTokenVerifier.Builder(NetHttpTransport(), JacksonFactory.getDefaultInstance())
         .setAudience(listOfNotNull(System.getenv("CLIENT_ID")))
@@ -154,7 +156,7 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
                         call.respondText("User is not authenticated", status = HttpStatusCode.Unauthorized)
                         return@post
                     }
-                    user.identity = idToken!!.payload.subject
+                    user.identity = idToken.payload.subject
                     user.sessionId = sessionId
                     user
                 } else {

@@ -195,12 +195,23 @@ private fun parseItem(node: JsonNode, now: Instant): IngestSmsItem {
     val receivedAtNode = node.get("receivedAt")
     val receivedAt = when {
         receivedAtNode == null || receivedAtNode.isNull -> now
-        receivedAtNode.isNumber -> Instant.ofEpochMilli(receivedAtNode.asLong())
+        receivedAtNode.isNumber -> epochToInstant(receivedAtNode.asLong())
         receivedAtNode.isTextual -> parseInstant(receivedAtNode.asText())
-        else -> throw IllegalArgumentException("receivedAt must be an ISO-8601 string or epoch milliseconds")
+        else -> throw IllegalArgumentException("receivedAt must be an ISO-8601 string or epoch seconds/milliseconds")
     }
 
     return IngestSmsItem(sender, body, receivedAt)
+}
+
+private fun epochToInstant(value: Long): Instant {
+    if (value < 0) {
+        throw IllegalArgumentException("receivedAt is invalid")
+    }
+    return if (value < 100_000_000_000L) {
+        Instant.ofEpochSecond(value)
+    } else {
+        Instant.ofEpochMilli(value)
+    }
 }
 
 private fun parseInstant(value: String): Instant {

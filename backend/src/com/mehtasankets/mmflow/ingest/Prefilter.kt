@@ -70,7 +70,11 @@ object Prefilter {
 
     fun classify(sender: String?, body: String): PrefilterResult {
         if (OTP_PATTERNS.any { it.containsMatchIn(body) }) {
-            return PrefilterResult.DropOtp
+            val normalizedBody = body.lowercase(Locale.ROOT)
+            val mentionsCompletedEvent = COMPLETED_INDICATORS.any { normalizedBody.contains(it) }
+            if (!mentionsCompletedEvent) {
+                return PrefilterResult.DropOtp
+            }
         }
 
         if (sender != null && DLT_SENDER.matches(sender) && sender.endsWith("-P")) {

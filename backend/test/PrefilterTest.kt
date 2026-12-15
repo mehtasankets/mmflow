@@ -77,6 +77,26 @@ class PrefilterTest {
     }
 
     @Test
+    fun `card debit with an otp warning is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 debited from your HDFC Bank Credit Card ending 1234 at SWIGGY on 28-11-26. " +
+                "Never share OTP with anyone."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `upi debit with an otp warning is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis on 28-11-26. " +
+                "Do not share your OTP or PIN with anyone."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
     fun `promotional dlt sender is filtered`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-P",

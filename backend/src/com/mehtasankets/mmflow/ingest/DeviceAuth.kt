@@ -33,15 +33,7 @@ class DeviceAuth(private val deviceDao: DeviceDao) {
         }
 
         val tokenHash = sha256Hex(token)
-        val device = deviceDao.findEnabledByTokenHash(tokenHash) ?: return null
-        return if (MessageDigest.isEqual(
-                tokenHash.toByteArray(Charsets.UTF_8),
-                device.tokenHash.toByteArray(Charsets.UTF_8)
-            )
-        ) {
-            device
-        } else {
-            null
-        }
+        // The lookup is by the unique token hash, so a returned row already matches the token.
+        return deviceDao.findEnabledByTokenHash(tokenHash)
     }
 }
