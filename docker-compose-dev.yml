@@ -12,7 +12,8 @@ services:
             - MMFLOW_DB_PATH=/data/mmflow.db
             - CLIENT_ID
             - JAVA_TOOL_OPTIONS=-Dapp.mode=dev
+            - CORS_ALLOWED_HOSTS
         ports:
             - "8090:8090"
         volumes:
-            - ${MMFLOW_DB_HOST_LOCATION}:/data
+            - ${MMFLOW_DB_HOST_DIR}:/data

@@ -133,6 +133,7 @@ fun Application.module(@Suppress("UNUSED_PARAMETER") testing: Boolean = false) {
                     }
                     if (idToken == null) {
                         call.respondText("User is not authenticated", status = HttpStatusCode.Unauthorized)
+                        return@post
                     }
                     user.identity = idToken!!.payload.subject
                     user.sessionId = sessionId

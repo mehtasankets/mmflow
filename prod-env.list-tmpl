@@ -1,3 +1,4 @@
 VERSION=<docker-image-version>
-MMFLOW_DB_HOST_LOCATION=<mmflow.db-file-location>
+MMFLOW_DB_HOST_DIR=<mmflow-db-directory>
 CLIENT_ID=<client-id-from-gcp>
+CORS_ALLOWED_HOSTS=

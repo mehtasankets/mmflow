@@ -45,6 +45,8 @@ fun migrate(dbPath: String) {
                 } catch (e: Exception) {
                     connection.rollback()
                     throw e
+                } finally {
+                    connection.autoCommit = true
                 }
             } else {
                 createSchemaVersionTable(connection)
@@ -70,7 +72,7 @@ private fun applyMigration(
     resourceName: String
 ) {
     if (backup) {
-        backupDatabase(dbPath, version)
+        backupDatabase(connection, dbPath, version)
     }
     connection.autoCommit = false
     try {
@@ -86,13 +88,16 @@ private fun applyMigration(
     }
 }
 
-private fun backupDatabase(dbPath: String, version: Int) {
+private fun backupDatabase(connection: Connection, dbPath: String, version: Int) {
     val dbFile = File(dbPath)
     if (version == 0 || !dbFile.exists() || dbFile.length() == 0L) {
         return
     }
     val backup = File(dbFile.parentFile, "${dbFile.name}.bak-$version-${System.currentTimeMillis()}")
-    dbFile.copyTo(backup, overwrite = false)
+    val backupPath = backup.absolutePath.replace("'", "''")
+    connection.createStatement().use { statement ->
+        statement.execute("VACUUM INTO '$backupPath'")
+    }
     logger.info("Backed up database to {}", backup.absolutePath)
 }
 
