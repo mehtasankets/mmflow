@@ -2,6 +2,7 @@ package com.mehtasankets.mmflow.app
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.module.kotlin.KotlinModule
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
@@ -30,7 +31,12 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.collections.set
 
 
-val objectMapper: ObjectMapper = ObjectMapper().findAndRegisterModules()
+val objectMapper: ObjectMapper = ObjectMapper()
+    // Register the Kotlin module explicitly. The shadow jar keeps only one
+    // META-INF/services entry, so findAndRegisterModules() alone loses Kotlin support
+    // and immutable request classes fail to deserialize.
+    .registerModule(KotlinModule())
+    .findAndRegisterModules()
     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 var db = Db()
 val loggedInUsersCache = ConcurrentHashMap<String, User>()
