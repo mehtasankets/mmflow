@@ -75,7 +75,13 @@ class PostProcessor(
     private fun findDuplicate(connection: Connection, candidate: ExpenseCandidate): CandidateMatch? {
         val txnRef = candidate.txnRef?.takeIf { it.isNotBlank() }
         if (txnRef != null) {
-            candidateDao.findByTxnRef(connection, candidate.expenseSheetName, txnRef)?.let { return it }
+            candidateDao.findByTxnRef(
+                connection,
+                candidate.expenseSheetName,
+                txnRef,
+                candidate.direction,
+                candidate.paidBy
+            )?.let { return it }
         }
 
         return candidateDao.findAmountMatches(

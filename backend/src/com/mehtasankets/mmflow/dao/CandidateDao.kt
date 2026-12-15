@@ -204,18 +204,23 @@ class CandidateDao(private val db: Db) {
     internal fun findByTxnRef(
         connection: Connection,
         expenseSheetName: String,
-        txnRef: String
+        txnRef: String,
+        direction: String,
+        paidBy: String
     ): CandidateMatch? {
         return connection.prepareStatement(
             """
             SELECT id, date FROM expense_candidates
             WHERE expense_sheet_name = ? AND status <> 'IGNORED' AND txn_ref = ?
+              AND direction = ? AND paid_by = ?
             ORDER BY id ASC
             LIMIT 1
             """.trimIndent()
         ).use { statement ->
             statement.setString(1, expenseSheetName)
             statement.setString(2, txnRef)
+            statement.setString(3, direction)
+            statement.setString(4, paidBy)
             statement.executeQuery().use { rs ->
                 if (rs.next()) CandidateMatch(rs.getLong("id"), Instant.parse(rs.getString("date"))) else null
             }
@@ -233,7 +238,7 @@ class CandidateDao(private val db: Db) {
             """
             SELECT id, date FROM expense_candidates
             WHERE expense_sheet_name = ? AND status <> 'IGNORED'
-              AND amount = ? AND direction = ? AND paid_by = ?
+              AND ROUND(amount * 100) = ROUND(? * 100) AND direction = ? AND paid_by = ?
             ORDER BY id ASC
             """.trimIndent()
         ).use { statement ->
@@ -262,8 +267,9 @@ class CandidateDao(private val db: Db) {
             """
             SELECT c.id, c.date FROM expense_candidates c
             JOIN raw_sms r ON r.id = c.raw_sms_id
-            WHERE c.expense_sheet_name = ? AND c.status <> 'IGNORED'
-              AND c.amount = ? AND c.direction <> ? AND r.device_id <> ?
+            WHERE c.expense_sheet_name = ? AND c.status = 'PENDING'
+              AND c.related_candidate_id IS NULL
+              AND ROUND(c.amount * 100) = ROUND(? * 100) AND c.direction <> ? AND r.device_id <> ?
             ORDER BY c.id ASC
             """.trimIndent()
         ).use { statement ->

@@ -121,6 +121,44 @@ class PostProcessorTest {
     }
 
     @Test
+    fun `a transfer with a shared upi ref is not treated as a duplicate`() {
+        val counterpart = seed(
+            direction = "CREDIT",
+            txnRef = "433211223344",
+            date = base.minusSeconds(60),
+            deviceId = "device-2",
+            paidBy = "Spouse"
+        )
+
+        val result = process(
+            candidate(direction = "DEBIT", txnRef = "433211223344"),
+            deviceId = "device-1"
+        )
+
+        assertEquals("IGNORE_TRANSFER", result.suggestion)
+        assertEquals(counterpart.id, result.relatedCandidateId)
+        assertEquals(counterpart.id, result.counterpartId)
+    }
+
+    @Test
+    fun `credit does not pair with an approved or already paired debit`() {
+        seed(direction = "DEBIT", date = base.minusSeconds(60), deviceId = "device-1", status = "APPROVED")
+        val approvedResult = process(candidate(direction = "CREDIT", paidBy = "Spouse"), deviceId = "device-2")
+        assertNull(approvedResult.counterpartId)
+        assertNull(approvedResult.relatedCandidateId)
+
+        seed(
+            direction = "DEBIT",
+            date = base.minusSeconds(60),
+            deviceId = "device-1",
+            relatedCandidateId = 999L
+        )
+        val pairedResult = process(candidate(direction = "CREDIT", paidBy = "Spouse"), deviceId = "device-2")
+        assertNull(pairedResult.counterpartId)
+        assertNull(pairedResult.relatedCandidateId)
+    }
+
+    @Test
     fun `transfer counterpart matches the thirty minute boundary and links both sides`() {
         val counterpart = seed(
             direction = "CREDIT",
@@ -251,7 +289,8 @@ class PostProcessorTest {
         status: String = "PENDING",
         suggestion: String = "ADD",
         deviceId: String = "device-1",
-        category: String? = "Groceries"
+        category: String? = "Groceries",
+        relatedCandidateId: Long? = null
     ): ExpenseCandidate {
         val rawSmsId = insertRaw(deviceId)
         val id = candidateDao.insert(
@@ -265,7 +304,8 @@ class PostProcessorTest {
             ).copy(
                 rawSmsId = rawSmsId,
                 status = status,
-                suggestion = suggestion
+                suggestion = suggestion,
+                relatedCandidateId = relatedCandidateId
             )
         )
         return candidateDao.findById(id)!!

@@ -252,6 +252,33 @@ class SmsProcessorTest {
     }
 
     @Test
+    fun `a transfer with a shared upi ref is marked on both candidates`() {
+        insertRaw("Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
+        DeviceProvisioner.create(db, "device-2", owner, "Spouse", sheet)
+        insertRaw("Rs.450.00 credited to a/c XX9876 from VPA ramesh@okaxis.", deviceId = "device-2")
+
+        val fake = FakeLlmClient { input ->
+            if (input.paidBy == "Sanket") {
+                transaction(merchant = "Ramesh").copy(direction = "DEBIT", txnRef = "433211223344")
+            } else {
+                transaction(merchant = "Ramesh").copy(direction = "CREDIT", txnRef = "433211223344")
+            }
+        }
+
+        runBlocking { processor(fake).runOnce() }
+
+        val candidates = candidateDao.findAll().associateBy { it.paidBy }
+        val debit = candidates.getValue("Sanket")
+        val credit = candidates.getValue("Spouse")
+        assertEquals("IGNORE_TRANSFER", debit.suggestion)
+        assertEquals("IGNORE_TRANSFER", credit.suggestion)
+        assertNotEquals("IGNORE_DUPLICATE", debit.suggestion)
+        assertNotEquals("IGNORE_DUPLICATE", credit.suggestion)
+        assertEquals(credit.id, debit.relatedCandidateId)
+        assertEquals(debit.id, credit.relatedCandidateId)
+    }
+
+    @Test
     fun `only twenty rows are processed per run`() {
         repeat(21) { index ->
             insertRaw("Rs.${100 + index}.00 debited from a/c XX1234.")
