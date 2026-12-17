@@ -118,7 +118,7 @@ Phase A collects SMS into `raw_sms`; Phase B adds the background processor that 
 
 #### Turning on processing (Phase B)
 
-1. Set `LLM_API_KEY` and `LLM_MODEL` in `prod-env.list`. `LLM_BASE_URL` defaults to `https://api.anthropic.com`; `SMS_PROCESSOR_INTERVAL_SECONDS` defaults to `120`; `SMS_PROCESSOR_ENABLED` defaults to `true`. If the key or model is missing, the processor logs one warning and does not start, but ingest keeps working.
+1. Set `LLM_API_KEY` and `LLM_MODEL` in `prod-env.list`. `LLM_BASE_URL` defaults to `https://api.anthropic.com` (Anthropic `/v1/messages` API). Set it to an OpenAI-compatible base URL such as `https://api.openai.com/v1` (or a gateway URL ending in `/v1`) to use `/chat/completions` with Bearer authentication instead. `SMS_PROCESSOR_INTERVAL_SECONDS` defaults to `120`; `SMS_PROCESSOR_ENABLED` defaults to `true`. If the key or model is missing, the processor logs one warning and does not start, but ingest keeps working.
 2. Restart the backend. Every interval the processor reads up to 20 `NEW` rows, redacts them, calls the provider, and writes a candidate with `suggestion = 'ADD'`. Rows the model calls non-transactions become `NOT_TRANSACTION`; failures retry up to 3 times and then become `FAILED`.
 3. Inspect results:
    ```
@@ -129,7 +129,7 @@ Phase A collects SMS into `raw_sms`; Phase B adds the background processor that 
 4. Set `SMS_PROCESSOR_ENABLED=false` to pause processing without stopping ingest.
 5. Run the manual golden set against the real provider when you have samples:
    ```
-   cd backend && LLM_API_KEY=... LLM_MODEL=... ./gradlew llmTest
+   cd backend && LLM_API_KEY=... LLM_MODEL=... LLM_BASE_URL=https://api.openai.com/v1 ./gradlew llmTest
    ```
 
 ### Copy over file from oracle cloud to windows machine

@@ -18,13 +18,18 @@ class AnthropicLlmClientTest {
     private lateinit var server: HttpServer
     private val responses = ArrayDeque<FakeResponse>()
     private val requestBodies = mutableListOf<String>()
+    private val requestPaths = mutableListOf<String>()
+    private val requestHeaders = mutableListOf<Map<String, String>>()
 
     @BeforeTest
     fun setUp() {
         responses.clear()
         requestBodies.clear()
+        requestPaths.clear()
+        requestHeaders.clear()
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/messages") { exchange -> handle(exchange) }
+        server.createContext("/v1/chat/completions") { exchange -> handle(exchange) }
         server.start()
     }
 
@@ -151,13 +156,69 @@ class AnthropicLlmClientTest {
         }
     }
 
+    @Test
+    fun `uses the OpenAI-compatible endpoint for a v1 base URL`() {
+        responses.addLast(
+            FakeResponse(
+                200,
+                """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"record_transaction","arguments":${objectMapper.writeValueAsString(transactionInput())}}}]}}]}"""
+            )
+        )
+
+        val extraction = runBlocking {
+            openAiClient().extract(input())
+        }
+
+        assertTrue(extraction.isTransaction)
+        assertEquals("DEBIT", extraction.direction)
+        assertEquals(450.0, extraction.amount)
+        assertEquals("/v1/chat/completions", requestPaths.single())
+        assertEquals("Bearer test-key", requestHeaders.single()["authorization"])
+        val request = requestBodies.single()
+        assertTrue(request.contains("\"max_completion_tokens\":512"))
+        assertFalse(request.contains("\"max_tokens\""))
+        assertTrue(request.contains("\"reasoning_effort\":\"none\""))
+        assertTrue(request.contains("\"type\":\"function\""))
+        assertTrue(request.contains("\"name\":\"record_transaction\""))
+    }
+
+    @Test
+    fun `rejects an OpenAI-compatible response without a record_transaction tool call`() {
+        responses.addLast(
+            FakeResponse(
+                200,
+                """{"choices":[{"message":{"role":"assistant","content":"I cannot help"}}]}"""
+            )
+        )
+
+        assertFailsWith<LlmException> {
+            runBlocking { openAiClient().extract(input()) }
+        }
+    }
+
     private fun handle(exchange: HttpExchange) {
         requestBodies.add(exchange.requestBody.use { it.readBytes().toString(Charsets.UTF_8) })
+        requestPaths.add(exchange.requestURI.path)
+        requestHeaders.add(exchange.requestHeaders.entries.associate { it.key.lowercase() to it.value.firstOrNull().orEmpty() })
         val response = responses.removeFirst()
         response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
         val bytes = response.body.toByteArray(Charsets.UTF_8)
         exchange.sendResponseHeaders(response.status, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
+    }
+
+    private fun openAiClient(): AnthropicLlmClient {
+        return AnthropicLlmClient(
+            objectMapper = objectMapper,
+            apiKey = "test-key",
+            model = "test-model",
+            baseUrl = "http://127.0.0.1:${server.address.port}/v1",
+            httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2))
+                .build(),
+            retryWaiter = {},
+            prompt = "system prompt"
+        )
     }
 
     private fun client(waits: MutableList<Long> = mutableListOf()): AnthropicLlmClient {

@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * Manual golden-set run against the real provider.
  *
  * It is excluded from the default build. Run it with:
- *   LLM_API_KEY=... LLM_MODEL=... ./gradlew llmTest
+ *   LLM_API_KEY=... LLM_MODEL=... LLM_BASE_URL=https://api.openai.com/v1 ./gradlew llmTest
  */
 class GoldenSetTest {
     private val objectMapper = ObjectMapper().findAndRegisterModules()

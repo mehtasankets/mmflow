@@ -34,14 +34,25 @@ class AnthropicLlmClient(
     private val retryWaiter: suspend (Long) -> Unit = { delay(it) },
     private val prompt: String = loadPrompt()
 ) : LlmClient {
-    private val endpoint: URI = URI.create("${baseUrl.trimEnd('/')}/v1/messages")
+    private val normalizedBaseUrl: String = baseUrl.trimEnd('/')
+    private val openAiCompatible: Boolean = isOpenAiCompatible(normalizedBaseUrl)
+    private val endpoint: URI = if (openAiCompatible) {
+        URI.create("$normalizedBaseUrl/chat/completions")
+    } else {
+        URI.create("$normalizedBaseUrl/v1/messages")
+    }
 
     override suspend fun extract(input: ExtractionInput): Extraction = withContext(Dispatchers.IO) {
-        val request = HttpRequest.newBuilder(endpoint)
+        val requestBuilder = HttpRequest.newBuilder(endpoint)
             .timeout(Duration.ofSeconds(60))
-            .header("x-api-key", apiKey)
-            .header("anthropic-version", "2023-06-01")
             .header("content-type", "application/json")
+        if (openAiCompatible) {
+            requestBuilder.header("authorization", "Bearer $apiKey")
+        } else {
+            requestBuilder.header("x-api-key", apiKey)
+            requestBuilder.header("anthropic-version", "2023-06-01")
+        }
+        val request = requestBuilder
             .POST(HttpRequest.BodyPublishers.ofString(buildRequestBody(input)))
             .build()
 
@@ -72,6 +83,10 @@ class AnthropicLlmClient(
     }
 
     private fun buildRequestBody(input: ExtractionInput): String {
+        return if (openAiCompatible) buildOpenAiRequestBody(input) else buildAnthropicRequestBody(input)
+    }
+
+    private fun buildAnthropicRequestBody(input: ExtractionInput): String {
         val root = objectMapper.createObjectNode()
         root.put("model", model)
         root.put("max_tokens", 512)
@@ -95,6 +110,46 @@ class AnthropicLlmClient(
             objectMapper.createObjectNode().apply {
                 put("type", "tool")
                 put("name", "record_transaction")
+            }
+        )
+        return objectMapper.writeValueAsString(root)
+    }
+
+    private fun buildOpenAiRequestBody(input: ExtractionInput): String {
+        val root = objectMapper.createObjectNode()
+        root.put("model", model)
+        root.put("max_completion_tokens", 512)
+        root.put("reasoning_effort", "none")
+
+        val messages = root.putArray("messages")
+        messages.addObject().apply {
+            put("role", "system")
+            put("content", prompt)
+        }
+        messages.addObject().apply {
+            put("role", "user")
+            put("content", buildInputJson(input))
+        }
+
+        val tool = objectMapper.createObjectNode()
+        tool.put("type", "function")
+        tool.set<JsonNode>(
+            "function",
+            objectMapper.createObjectNode().apply {
+                put("name", "record_transaction")
+                put("description", "Record one financial transaction extracted from an SMS.")
+                set<JsonNode>("parameters", objectMapper.readTree(EXTRACTION_SCHEMA))
+            }
+        )
+        root.putArray("tools").add(tool)
+        root.set<JsonNode>(
+            "tool_choice",
+            objectMapper.createObjectNode().apply {
+                put("type", "function")
+                set<JsonNode>(
+                    "function",
+                    objectMapper.createObjectNode().apply { put("name", "record_transaction") }
+                )
             }
         )
         return objectMapper.writeValueAsString(root)
@@ -127,23 +182,7 @@ class AnthropicLlmClient(
     private fun parseResponse(body: String, allowedCategories: List<String>): Extraction {
         val root = objectMapper.readTree(body)
             ?: throw LlmException("LLM response was empty")
-        val content = root.path("content")
-        if (!content.isArray) {
-            throw LlmException("LLM response did not contain a tool_use block")
-        }
-
-        var toolUse: JsonNode? = null
-        content.forEach { block ->
-            if (block.path("type").asText() == "tool_use" &&
-                block.path("name").asText() == "record_transaction"
-            ) {
-                toolUse = block
-            }
-        }
-        val input = toolUse?.get("input")
-        if (input == null || !input.isObject) {
-            throw LlmException("LLM response did not contain a record_transaction tool_use block")
-        }
+        val input = if (openAiCompatible) parseOpenAiToolInput(root) else parseAnthropicToolInput(root)
 
         val amount = input.get("amount")?.takeIf { it.isNumber }?.asDouble()
         val isTransaction = input.path("isTransaction").asBoolean(false) && amount != null && amount > 0
@@ -172,6 +211,70 @@ class AnthropicLlmClient(
             confidence = confidence,
             note = textOrNull(input, "note")
         )
+    }
+
+    private fun parseAnthropicToolInput(root: JsonNode): JsonNode {
+        val content = root.path("content")
+        if (!content.isArray) {
+            throw LlmException("LLM response did not contain a tool_use block")
+        }
+
+        var toolUse: JsonNode? = null
+        content.forEach { block ->
+            if (block.path("type").asText() == "tool_use" &&
+                block.path("name").asText() == "record_transaction"
+            ) {
+                toolUse = block
+            }
+        }
+        val input = toolUse?.get("input")
+        if (input == null || !input.isObject) {
+            throw LlmException("LLM response did not contain a record_transaction tool_use block")
+        }
+        return input
+    }
+
+    private fun parseOpenAiToolInput(root: JsonNode): JsonNode {
+        val choices = root.path("choices")
+        if (!choices.isArray || choices.size() == 0) {
+            throw LlmException("LLM response did not contain a choice")
+        }
+        val toolCalls = choices.get(0).path("message").path("tool_calls")
+        if (toolCalls.isArray) {
+            toolCalls.forEach { call ->
+                val function = call.path("function")
+                if (function.path("name").asText() == "record_transaction") {
+                    val arguments = function.path("arguments")
+                    val input = when {
+                        arguments.isObject -> arguments
+                        arguments.isTextual -> try {
+                            objectMapper.readTree(arguments.asText())
+                        } catch (e: Exception) {
+                            throw LlmException("LLM tool arguments were not valid JSON")
+                        }
+                        else -> null
+                    }
+                    if (input != null && input.isObject) {
+                        return input
+                    }
+                }
+            }
+        }
+        throw LlmException("LLM response did not contain a record_transaction tool call")
+    }
+
+    private fun isOpenAiCompatible(baseUrl: String): Boolean {
+        val uri = try {
+            URI.create(baseUrl)
+        } catch (e: IllegalArgumentException) {
+            return false
+        }
+        val host = uri.host?.lowercase(Locale.ROOT) ?: ""
+        val path = uri.path?.trimEnd('/') ?: ""
+        if (host.endsWith("anthropic.com")) {
+            return false
+        }
+        return host == "api.openai.com" || host.endsWith(".openai.com") || path.endsWith("/v1")
     }
 
     private fun textOrNull(node: JsonNode, field: String): String? {
