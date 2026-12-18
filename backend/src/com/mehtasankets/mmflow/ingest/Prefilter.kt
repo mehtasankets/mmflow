@@ -9,12 +9,13 @@ sealed class PrefilterResult {
 }
 
 object Prefilter {
-    // Only drop OTP messages when a 4-8 digit code sits next to an OTP/code phrase.
+    // Only drop OTP messages when a whole 4-8 digit code is *the* OTP, not a
+    // reference/card/helpline digit run that happens to sit near an OTP warning.
     // A bare warning such as "Never share OTP" has no code and must not hide a
     // completed transaction from the audit trail.
     private val OTP_CODE_PATTERNS = listOf(
-        Regex("(?i)(?:otp|one[- ]time password|verification code|code)\\D{0,15}\\d{4,8}"),
-        Regex("(?i)\\d{4,8}\\D{0,15}(?:is (?:your|the) otp|otp\\b)")
+        Regex("(?i)\\b(?:otp|one[- ]time password|verification code|code)\\s*(?:is|:|-)?\\s*\\b\\d{4,8}\\b"),
+        Regex("(?i)\\b\\d{4,8}\\b\\s*is\\s+(?:your|the)\\s+(?:otp|one[- ]time password|verification code|code)\\b")
     )
 
     private val DLT_SENDER = Regex("^[A-Z]{2}-[A-Z0-9]{3,9}(-[A-Z])?$")

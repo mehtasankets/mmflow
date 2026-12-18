@@ -86,6 +86,51 @@ class PrefilterTest {
     }
 
     @Test
+    fun `debit with account last four near an otp warning is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 debited from a/c XX1234. Never share OTP."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `debit with card last four and helpline near an otp warning is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 spent on card XX1234 at SWIGGY. Do not share OTP. Call 18002586161"
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `debit with upi ref near an otp warning is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Sent Rs.200 to SHOP via UPI Ref 433211223344. Never share OTP"
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `your otp is code is dropped`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Your OTP is 482913 for this transaction."
+        )
+        assertEquals(PrefilterResult.DropOtp, result)
+    }
+
+    @Test
+    fun `otp colon code is dropped`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "OTP: 482913 for txn of Rs.1,499.00 at AMAZON."
+        )
+        assertEquals(PrefilterResult.DropOtp, result)
+    }
+
+    @Test
     fun `card debit with an otp warning is kept`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",
