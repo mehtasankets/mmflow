@@ -39,6 +39,7 @@ class GoldenSetTest {
 
         var compared = 0
         var matched = 0
+        val perField = linkedMapOf<String, IntArray>()
         cases.forEachIndexed { index, case ->
             val extraction = runBlocking {
                 client.extract(
@@ -54,9 +55,12 @@ class GoldenSetTest {
             }
             case.expected.forEach { (field, expected) ->
                 compared++
+                val counts = perField.getOrPut(field) { intArrayOf(0, 0) }
+                counts[0]++
                 val actual = valueOf(extraction, field)
                 if (matches(expected, actual)) {
                     matched++
+                    counts[1]++
                 } else {
                     println("case ${index + 1} mismatch: $field expected=$expected actual=$actual")
                 }
@@ -64,8 +68,13 @@ class GoldenSetTest {
         }
 
         val accuracy = if (compared == 0) 0.0 else matched * 100.0 / compared
+        println("Golden set: ${cases.size} cases, $compared fields compared")
+        perField.forEach { (field, counts) ->
+            val fieldAccuracy = if (counts[0] == 0) 0.0 else counts[1] * 100.0 / counts[0]
+            println("  %-13s %d/%d (%.1f%%)".format(field, counts[1], counts[0], fieldAccuracy))
+        }
         println("Golden set field accuracy: $matched/$compared (${"%.1f".format(accuracy)}%)")
-        assertTrue(cases.isNotEmpty())
+        assertTrue(cases.size >= 5, "Expected at least 5 golden SMS cases")
     }
 
     private fun loadCases(): List<GoldenCase> {
