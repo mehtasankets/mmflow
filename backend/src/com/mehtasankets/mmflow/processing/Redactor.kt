@@ -6,7 +6,8 @@ package com.mehtasankets.mmflow.processing
  */
 object Redactor {
     private val BALANCE_PHRASES = Regex(
-        "(?i)\\b(?:avl\\.?\\s*bal|avbl\\.?\\s*bal|available\\s+bal(?:ance)?|bal|balance)\\b\\s*[:.]?",
+        "(?i)\\b(?:avl\\.?\\s*bal|avbl\\.?\\s*bal|available\\s+bal(?:ance)?)\\b\\s*[:.]?" +
+            "|\\b(?:bal|balance)\\b\\s*[:.]?\\s*(?=(?:rs\\.?|inr|₹))",
         RegexOption.IGNORE_CASE
     )
     private val AMOUNT = Regex("(?i)(rs\\.?|inr|₹)\\s?[\\d,]+(\\.\\d{1,2})?")

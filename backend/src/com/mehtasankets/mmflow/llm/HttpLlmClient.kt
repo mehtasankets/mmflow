@@ -23,11 +23,15 @@ class LlmProviderException(message: String, cause: Throwable? = null) : LlmExcep
     }
 }
 
-class AnthropicLlmClient(
+enum class LlmApiStyle { ANTHROPIC, OPENAI }
+
+class HttpLlmClient(
     private val objectMapper: ObjectMapper,
     private val apiKey: String,
     private val model: String,
     baseUrl: String = "https://api.anthropic.com",
+    apiStyle: LlmApiStyle = LlmApiStyle.ANTHROPIC,
+    private val reasoningEffort: String? = null,
     private val httpClient: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .build(),
@@ -35,11 +39,13 @@ class AnthropicLlmClient(
     private val prompt: String = loadPrompt()
 ) : LlmClient {
     private val normalizedBaseUrl: String = baseUrl.trimEnd('/')
-    private val openAiCompatible: Boolean = isOpenAiCompatible(normalizedBaseUrl)
+    private val apiBaseUrl: String =
+        if (normalizedBaseUrl.endsWith("/v1")) normalizedBaseUrl else "$normalizedBaseUrl/v1"
+    private val openAiCompatible: Boolean = apiStyle == LlmApiStyle.OPENAI
     private val endpoint: URI = if (openAiCompatible) {
-        URI.create("$normalizedBaseUrl/chat/completions")
+        URI.create("$apiBaseUrl/chat/completions")
     } else {
-        URI.create("$normalizedBaseUrl/v1/messages")
+        URI.create("$apiBaseUrl/messages")
     }
 
     override suspend fun extract(input: ExtractionInput): Extraction = withContext(Dispatchers.IO) {
@@ -119,7 +125,9 @@ class AnthropicLlmClient(
         val root = objectMapper.createObjectNode()
         root.put("model", model)
         root.put("max_completion_tokens", 512)
-        root.put("reasoning_effort", "none")
+        if (!reasoningEffort.isNullOrBlank()) {
+            root.put("reasoning_effort", reasoningEffort)
+        }
 
         val messages = root.putArray("messages")
         messages.addObject().apply {
@@ -263,20 +271,6 @@ class AnthropicLlmClient(
         throw LlmException("LLM response did not contain a record_transaction tool call")
     }
 
-    private fun isOpenAiCompatible(baseUrl: String): Boolean {
-        val uri = try {
-            URI.create(baseUrl)
-        } catch (e: IllegalArgumentException) {
-            return false
-        }
-        val host = uri.host?.lowercase(Locale.ROOT) ?: ""
-        val path = uri.path?.trimEnd('/') ?: ""
-        if (host.endsWith("anthropic.com")) {
-            return false
-        }
-        return host == "api.openai.com" || host.endsWith(".openai.com") || path.endsWith("/v1")
-    }
-
     private fun textOrNull(node: JsonNode, field: String): String? {
         val value = node.get(field) ?: return null
         if (value.isNull) {
@@ -297,7 +291,7 @@ class AnthropicLlmClient(
         private val BACKOFF_MILLIS = longArrayOf(2000, 4000, 8000)
 
         private fun loadPrompt(): String {
-            val resource = AnthropicLlmClient::class.java.getResourceAsStream("/prompts/extract_sms.txt")
+            val resource = HttpLlmClient::class.java.getResourceAsStream("/prompts/extract_sms.txt")
                 ?: error("Missing prompt resource: /prompts/extract_sms.txt")
             return resource.bufferedReader().use { it.readText() }
         }

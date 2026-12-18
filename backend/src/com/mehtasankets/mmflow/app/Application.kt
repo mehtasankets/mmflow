@@ -18,7 +18,8 @@ import com.mehtasankets.mmflow.domain.*
 import com.mehtasankets.mmflow.ingest.DeviceAuth
 import com.mehtasankets.mmflow.ingest.IngestRateLimiter
 import com.mehtasankets.mmflow.ingest.ingestRoutes
-import com.mehtasankets.mmflow.llm.AnthropicLlmClient
+import com.mehtasankets.mmflow.llm.HttpLlmClient
+import com.mehtasankets.mmflow.llm.LlmApiStyle
 import com.mehtasankets.mmflow.processing.SmsProcessor
 import com.mehtasankets.mmflow.util.AuthenticationUtil
 import com.mehtasankets.mmflow.util.Constants
@@ -342,6 +343,15 @@ private fun Application.startSmsProcessorIfEnabled(testing: Boolean) {
     }
 
     val baseUrl = System.getenv("LLM_BASE_URL")?.takeIf { it.isNotBlank() } ?: "https://api.anthropic.com"
+    val apiStyle = when (System.getenv("LLM_API_STYLE")?.trim()?.lowercase(Locale.ROOT) ?: "anthropic") {
+        "anthropic" -> LlmApiStyle.ANTHROPIC
+        "openai" -> LlmApiStyle.OPENAI
+        else -> {
+            environment.log.warn("SMS processor not started: LLM_API_STYLE must be anthropic or openai")
+            return
+        }
+    }
+    val reasoningEffort = System.getenv("LLM_REASONING_EFFORT")?.takeIf { it.isNotBlank() }
     val intervalSeconds = System.getenv("SMS_PROCESSOR_INTERVAL_SECONDS")
         ?.toLongOrNull()
         ?.coerceAtLeast(1L)
@@ -351,7 +361,14 @@ private fun Application.startSmsProcessorIfEnabled(testing: Boolean) {
         DeviceDao(db),
         CandidateDao(db),
         MerchantDao(db),
-        AnthropicLlmClient(objectMapper, apiKey, model, baseUrl)
+        HttpLlmClient(
+            objectMapper = objectMapper,
+            apiKey = apiKey,
+            model = model,
+            baseUrl = baseUrl,
+            apiStyle = apiStyle,
+            reasoningEffort = reasoningEffort
+        )
     )
 
     val job = launch(Dispatchers.IO) {

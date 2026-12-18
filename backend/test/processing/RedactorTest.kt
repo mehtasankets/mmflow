@@ -91,6 +91,17 @@ class RedactorTest {
     }
 
     @Test
+    fun `keeps bare balance words when no amount follows`() {
+        val redacted = Redactor.redact(
+            "Rs.450.00 debited from a/c XX1234. Transfer to wallet balance to bank " +
+                "towards outstanding balance."
+        )
+
+        assertTrue(redacted.contains("wallet balance to bank"))
+        assertTrue(redacted.contains("outstanding balance"))
+    }
+
+    @Test
     fun `keeps large amounts`() {
         val redacted = Redactor.redact("Rs.12345678 debited from a/c XX1234.")
 

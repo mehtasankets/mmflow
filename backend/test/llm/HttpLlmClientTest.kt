@@ -11,7 +11,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.test.*
 
-class AnthropicLlmClientTest {
+class HttpLlmClientTest {
     private val objectMapper = ObjectMapper().findAndRegisterModules()
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
@@ -105,7 +105,7 @@ class AnthropicLlmClientTest {
     fun `retries io failures with the same backoff`() {
         val port = java.net.ServerSocket(0).use { it.localPort }
         val waits = mutableListOf<Long>()
-        val unreachable = AnthropicLlmClient(
+        val unreachable = HttpLlmClient(
             objectMapper = objectMapper,
             apiKey = "test-key",
             model = "test-model",
@@ -166,7 +166,7 @@ class AnthropicLlmClientTest {
         )
 
         val extraction = runBlocking {
-            openAiClient().extract(input())
+            openAiClient(reasoningEffort = "none").extract(input())
         }
 
         assertTrue(extraction.isTransaction)
@@ -180,6 +180,40 @@ class AnthropicLlmClientTest {
         assertTrue(request.contains("\"reasoning_effort\":\"none\""))
         assertTrue(request.contains("\"type\":\"function\""))
         assertTrue(request.contains("\"name\":\"record_transaction\""))
+    }
+
+    @Test
+    fun `does not send reasoning effort unless it is configured`() {
+        responses.addLast(
+            FakeResponse(
+                200,
+                """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"record_transaction","arguments":${objectMapper.writeValueAsString(transactionInput())}}}]}}]}"""
+            )
+        )
+
+        runBlocking { openAiClient().extract(input()) }
+
+        assertFalse(requestBodies.single().contains("\"reasoning_effort\""))
+    }
+
+    @Test
+    fun `does not choose the api style from the url`() {
+        responses.addLast(success(transactionInput()))
+        val client = HttpLlmClient(
+            objectMapper = objectMapper,
+            apiKey = "test-key",
+            model = "test-model",
+            baseUrl = "http://127.0.0.1:${server.address.port}/v1",
+            httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2))
+                .build(),
+            retryWaiter = {},
+            prompt = "system prompt"
+        )
+
+        runBlocking { client.extract(input()) }
+
+        assertEquals("/v1/messages", requestPaths.single())
     }
 
     @Test
@@ -207,12 +241,14 @@ class AnthropicLlmClientTest {
         exchange.responseBody.use { it.write(bytes) }
     }
 
-    private fun openAiClient(): AnthropicLlmClient {
-        return AnthropicLlmClient(
+    private fun openAiClient(reasoningEffort: String? = null): HttpLlmClient {
+        return HttpLlmClient(
             objectMapper = objectMapper,
             apiKey = "test-key",
             model = "test-model",
             baseUrl = "http://127.0.0.1:${server.address.port}/v1",
+            apiStyle = LlmApiStyle.OPENAI,
+            reasoningEffort = reasoningEffort,
             httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .build(),
@@ -221,8 +257,8 @@ class AnthropicLlmClientTest {
         )
     }
 
-    private fun client(waits: MutableList<Long> = mutableListOf()): AnthropicLlmClient {
-        return AnthropicLlmClient(
+    private fun client(waits: MutableList<Long> = mutableListOf()): HttpLlmClient {
+        return HttpLlmClient(
             objectMapper = objectMapper,
             apiKey = "test-key",
             model = "test-model",

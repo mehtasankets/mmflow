@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import java.time.Instant
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -14,7 +15,8 @@ import kotlin.test.assertTrue
  * Manual golden-set run against the real provider.
  *
  * It is excluded from the default build. Run it with:
- *   LLM_API_KEY=... LLM_MODEL=... LLM_BASE_URL=https://api.openai.com/v1 ./gradlew llmTest
+ *   LLM_API_KEY=... LLM_MODEL=... LLM_API_STYLE=openai \
+ *   LLM_BASE_URL=https://api.openai.com/v1 LLM_REASONING_EFFORT=none ./gradlew llmTest
  */
 class GoldenSetTest {
     private val objectMapper = ObjectMapper().findAndRegisterModules()
@@ -29,12 +31,20 @@ class GoldenSetTest {
             !apiKey.isNullOrBlank() && !model.isNullOrBlank()
         )
 
+        val apiStyleName = (System.getenv("LLM_API_STYLE") ?: "anthropic").trim().lowercase(Locale.ROOT)
+        val apiStyle = when (apiStyleName) {
+            "anthropic" -> LlmApiStyle.ANTHROPIC
+            "openai" -> LlmApiStyle.OPENAI
+            else -> error("LLM_API_STYLE must be anthropic or openai, got '$apiStyleName'")
+        }
         val cases = loadCases()
-        val client = AnthropicLlmClient(
-            objectMapper,
-            apiKey!!,
-            model!!,
-            System.getenv("LLM_BASE_URL")?.takeIf { it.isNotBlank() } ?: "https://api.anthropic.com"
+        val client = HttpLlmClient(
+            objectMapper = objectMapper,
+            apiKey = apiKey!!,
+            model = model!!,
+            baseUrl = System.getenv("LLM_BASE_URL")?.takeIf { it.isNotBlank() } ?: "https://api.anthropic.com",
+            apiStyle = apiStyle,
+            reasoningEffort = System.getenv("LLM_REASONING_EFFORT")?.takeIf { it.isNotBlank() }
         )
 
         var compared = 0
@@ -74,6 +84,14 @@ class GoldenSetTest {
             println("  %-13s %d/%d (%.1f%%)".format(field, counts[1], counts[0], fieldAccuracy))
         }
         println("Golden set field accuracy: $matched/$compared (${"%.1f".format(accuracy)}%)")
+        listOf("amount", "direction").forEach { field ->
+            val counts = perField[field] ?: intArrayOf(0, 0)
+            val fieldAccuracy = if (counts[0] == 0) 0.0 else counts[1] * 100.0 / counts[0]
+            assertTrue(
+                fieldAccuracy >= 90.0,
+                "$field accuracy ${"%.1f".format(fieldAccuracy)}% is below the 90% threshold"
+            )
+        }
         assertTrue(cases.size >= 5, "Expected at least 5 golden SMS cases")
     }
 
