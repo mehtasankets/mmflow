@@ -252,6 +252,31 @@ class SmsProcessorTest {
     }
 
     @Test
+    fun `a credit that arrives before its debit is linked on both candidates`() {
+        DeviceProvisioner.create(db, "device-2", owner, "Spouse", sheet)
+        insertRaw("Rs.450.00 credited to a/c XX9876 from VPA ramesh@okaxis.", deviceId = "device-2")
+        insertRaw("Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
+
+        val fake = FakeLlmClient { input ->
+            if (input.paidBy == "Sanket") {
+                transaction(merchant = "Ramesh", txnRef = null).copy(direction = "DEBIT")
+            } else {
+                transaction(merchant = "Ramesh", txnRef = null).copy(direction = "CREDIT")
+            }
+        }
+
+        runBlocking { processor(fake).runOnce() }
+
+        val candidates = candidateDao.findAll().associateBy { it.paidBy }
+        val debit = candidates.getValue("Sanket")
+        val credit = candidates.getValue("Spouse")
+        assertEquals("IGNORE_TRANSFER", debit.suggestion)
+        assertEquals("IGNORE_TRANSFER", credit.suggestion)
+        assertEquals(credit.id, debit.relatedCandidateId)
+        assertEquals(debit.id, credit.relatedCandidateId)
+    }
+
+    @Test
     fun `a transfer with a shared upi ref is marked on both candidates`() {
         insertRaw("Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
         DeviceProvisioner.create(db, "device-2", owner, "Spouse", sheet)

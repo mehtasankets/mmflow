@@ -324,7 +324,9 @@ class CandidateDao(private val db: Db) {
             """
             UPDATE expense_candidates
             SET suggestion = 'IGNORE_TRANSFER', related_candidate_id = ?
-            WHERE id = ? AND status = 'PENDING' AND suggestion = 'ADD'
+            WHERE id = ? AND status = 'PENDING'
+              AND (suggestion = 'ADD'
+                OR (suggestion = 'IGNORE_TRANSFER' AND related_candidate_id IS NULL))
             """.trimIndent()
         ).use { statement ->
             statement.setLong(1, currentCandidateId)
