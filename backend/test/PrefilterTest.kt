@@ -77,6 +77,15 @@ class PrefilterTest {
     }
 
     @Test
+    fun `otp to complete a payment is dropped`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "482913 is your OTP to complete payment of Rs.1,499.00 paid to AMAZON."
+        )
+        assertEquals(PrefilterResult.DropOtp, result)
+    }
+
+    @Test
     fun `card debit with an otp warning is kept`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",

@@ -9,15 +9,12 @@ sealed class PrefilterResult {
 }
 
 object Prefilter {
-    private val OTP_PATTERNS = listOf(
-        Regex("\\botp\\b", RegexOption.IGNORE_CASE),
-        Regex("one[- ]time password", RegexOption.IGNORE_CASE),
-        Regex("verification code", RegexOption.IGNORE_CASE),
-        Regex("\\bcode is\\b", RegexOption.IGNORE_CASE),
-        Regex(
-            "(?is)(do\\s+not\\s+share.{0,40}\\b\\d{4,8}\\b|\\b\\d{4,8}\\b.{0,40}do\\s+not\\s+share)",
-            RegexOption.IGNORE_CASE
-        )
+    // Only drop OTP messages when a 4-8 digit code sits next to an OTP/code phrase.
+    // A bare warning such as "Never share OTP" has no code and must not hide a
+    // completed transaction from the audit trail.
+    private val OTP_CODE_PATTERNS = listOf(
+        Regex("(?i)(?:otp|one[- ]time password|verification code|code)\\D{0,15}\\d{4,8}"),
+        Regex("(?i)\\d{4,8}\\D{0,15}(?:is (?:your|the) otp|otp\\b)")
     )
 
     private val DLT_SENDER = Regex("^[A-Z]{2}-[A-Z0-9]{3,9}(-[A-Z])?$")
@@ -69,12 +66,8 @@ object Prefilter {
     )
 
     fun classify(sender: String?, body: String): PrefilterResult {
-        if (OTP_PATTERNS.any { it.containsMatchIn(body) }) {
-            val normalizedBody = body.lowercase(Locale.ROOT)
-            val mentionsCompletedEvent = COMPLETED_INDICATORS.any { normalizedBody.contains(it) }
-            if (!mentionsCompletedEvent) {
-                return PrefilterResult.DropOtp
-            }
+        if (OTP_CODE_PATTERNS.any { it.containsMatchIn(body) }) {
+            return PrefilterResult.DropOtp
         }
 
         if (sender != null && DLT_SENDER.matches(sender) && sender.endsWith("-P")) {
