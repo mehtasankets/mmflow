@@ -85,6 +85,37 @@ Access the site at http://mmflow.mehtasanket-dev.in/
 * `docker-compose down`
 * `./run.sh`
 
+### SMS ingestion deployment (Phase A)
+
+Phase A only collects SMS into `raw_sms`. It does not start the LLM processor.
+
+1. **Back up production, then rehearse the migration on a copy.** Never point the new build at the production file first.
+   ```
+   cp /path/to/mmflow.db /path/to/mmflow-copy.db
+   docker run --rm --entrypoint java \
+     -e MMFLOW_DB_PATH=/data/mmflow-copy.db \
+     -v /path/to:/data \
+     mehtasankets/mmflow-backend:<new-version> \
+     -cp /mmflow-0.0.1-SNAPSHOT-all.jar com.mehtasankets.mmflow.dao.DbBootstrapKt
+   sqlite3 /path/to/mmflow-copy.db 'select version from schema_version order by version;'
+   ```
+   Expect versions `0,1,2,3` and the new `devices`, `raw_sms`, `expense_candidates` and `merchant_categories` tables. Confirm existing expenses and sheets are unchanged.
+2. Deploy with `./run.sh`. On startup the backend repeats the same migration and writes a `mmflow.db.bak-3-<timestamp>` copy next to the database before applying v3.
+3. Provision each phone once. The token is printed only once (it is the last line of output); give it to the Shortcuts automation and do not store it in the repository.
+   ```
+   docker-compose exec backend java -cp /mmflow-0.0.1-SNAPSHOT-all.jar \
+     com.mehtasankets.mmflow.tools.ProvisionDeviceKt \
+     --id sanket-iphone --user <google-subject> --paid-by Sanket --sheet "Monthly Expenses"
+   ```
+   Use `--rotate --id <id>` to replace a leaked token and `--disable --id <id>` to revoke a device.
+4. Each phone posts to `POST /ingest/sms` with `Authorization: Bearer <token>`. Verify rows are arriving:
+   ```
+   sqlite3 /path/to/mmflow.db 'select status, count(*) from raw_sms group by status;'
+   ```
+   Messages with a whole OTP code are dropped and never stored. Promo-sender, salary/payroll, credit/refund and mutual-fund/SIP messages are stored as `FILTERED` with a reason, so only completed debits are queued as `NEW` for processing.
+5. `INGEST_RATE_LIMIT_PER_HOUR` defaults to `600` items per device per clock hour. Raise it in `prod-env.list` before a large backfill, or send smaller batches.
+6. If nginx sits in front of the backend, raise `client_max_body_size` (for example `client_max_body_size 5m;` in the `server` block). The default 1 MB limit can reject a 500-item batch with a 413 before Ktor sees it. Alternatively, backfill clients should send fewer than 500 items per request.
+
 ### Copy over file from oracle cloud to windows machine
 Run following command on powershell
 ```

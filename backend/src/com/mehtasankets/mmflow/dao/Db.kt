@@ -57,6 +57,10 @@ class Db(
         }
     }
 
+    internal fun <T> withConnection(block: (Connection) -> T): T = createConnection().use(block)
+
+    internal fun <T> withTransaction(block: (Connection) -> T): T = inTransaction(block)
+
     fun fetchExpenseSheets(user: User): List<ExpenseSheet> {
         val query = """
             SELECT user_identity, name, description, shared_with FROM expense_sheets;

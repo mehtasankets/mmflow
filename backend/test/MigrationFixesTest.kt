@@ -23,19 +23,23 @@ class MigrationFixesTest {
     }
 
     @Test
-    fun `fresh database ends with v0 to v2 tables and recorded versions`() {
+    fun `fresh database ends with v0 to v3 tables and recorded versions`() {
         migrate(dbFile.path)
 
         connect().use { connection ->
             assertTrue(tableExists(connection, "expenses"))
             assertTrue(tableExists(connection, "expense_sheets"))
+            assertTrue(tableExists(connection, "devices"))
+            assertTrue(tableExists(connection, "raw_sms"))
+            assertTrue(tableExists(connection, "expense_candidates"))
+            assertTrue(tableExists(connection, "merchant_categories"))
             assertTrue(tableExists(connection, "schema_version"))
-            assertEquals(listOf(0, 1, 2), versions(connection))
+            assertEquals(listOf(0, 1, 2, 3), versions(connection))
         }
     }
 
     @Test
-    fun `existing v2 database gets schema version rows without data changes`() {
+    fun `existing v2 database records legacy versions and applies v3 without data changes`() {
         DriverManager.getConnection("jdbc:sqlite:${dbFile.path}").use { connection ->
             listOf("v0.sql", "v1.sql", "v2.sql").forEach { resource ->
                 executeSql(connection, loadResource(resource))
@@ -51,8 +55,9 @@ class MigrationFixesTest {
         migrate(dbFile.path)
 
         connect().use { connection ->
-            assertEquals(listOf(0, 1, 2), versions(connection))
+            assertEquals(listOf(0, 1, 2, 3), versions(connection))
             assertEquals(1, count(connection, "expenses"))
+            assertTrue(tableExists(connection, "devices"))
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT description FROM expenses").use { rs ->
                     assertTrue(rs.next())
@@ -60,6 +65,10 @@ class MigrationFixesTest {
                 }
             }
         }
+        assertTrue(
+            tempDirectory.listFiles().orEmpty().any { it.name.startsWith("mmflow.db.bak-3-") },
+            "v3 should back up the existing database before applying"
+        )
     }
 
     @Test
