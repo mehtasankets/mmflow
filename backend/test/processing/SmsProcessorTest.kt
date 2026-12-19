@@ -225,6 +225,28 @@ class SmsProcessorTest {
         assertEquals(1, smsDao.findNewForProcessing().size)
     }
 
+    @Test
+    fun `filtered salary rows are never sent to the llm`() {
+        nextDedupe++
+        smsDao.insertRawSms(
+            deviceId = "device-1",
+            sender = "AX-KOTAKB-S",
+            body = "Rs.12500.00 credited to your Account XX0000 via NEFT from beneficiary " +
+                "SAMPLE TECHNOLOGIES P L - SALARY TRANSIT. UTR Ref. TESTN00000000101",
+            receivedAt = receivedAt,
+            dedupeKey = "dedupe-$nextDedupe",
+            status = "FILTERED",
+            filterReason = "salary"
+        )
+        val fake = FakeLlmClient { error("filtered salary rows must not reach the LLM") }
+
+        val processed = runBlocking { processor(fake).runOnce() }
+
+        assertEquals(0, processed)
+        assertTrue(fake.inputs.isEmpty())
+        assertTrue(candidateDao.findAll().isEmpty())
+    }
+
     private fun insertRaw(body: String): com.mehtasankets.mmflow.domain.RawSms {
         nextDedupe++
         smsDao.insertRawSms(
