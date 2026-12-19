@@ -1,6 +1,7 @@
 package com.mehtasankets.mmflow.processing
 
 import com.mehtasankets.mmflow.dao.CandidateDao
+import com.mehtasankets.mmflow.dao.Db
 import com.mehtasankets.mmflow.dao.DeviceDao
 import com.mehtasankets.mmflow.dao.MerchantDao
 import com.mehtasankets.mmflow.dao.SmsDao
@@ -24,7 +25,9 @@ class SmsProcessor(
     private val candidateDao: CandidateDao,
     private val merchantDao: MerchantDao,
     private val llm: LlmClient,
-    private val clock: () -> Instant = { Instant.now() }
+    private val db: Db,
+    private val clock: () -> Instant = { Instant.now() },
+    private val postProcessor: PostProcessor = PostProcessor(candidateDao, merchantDao)
 ) {
     private val mutex = Mutex()
 
@@ -84,7 +87,22 @@ class SmsProcessor(
                 status = "PENDING",
                 createdAt = clock()
             )
-            candidateDao.insertAndMarkRawParsed(candidate)
+            db.withTransaction { connection ->
+                val result = postProcessor.process(connection, candidate, device.id, extraction.kind)
+                val candidateId = candidateDao.insertCandidate(
+                    connection,
+                    candidate.copy(
+                        category = result.category,
+                        suggestion = result.suggestion,
+                        relatedCandidateId = result.relatedCandidateId,
+                        note = result.note
+                    )
+                )
+                result.counterpartId?.let { counterpartId ->
+                    candidateDao.markTransferCounterpart(connection, counterpartId, candidateId)
+                }
+                candidateDao.markRawSmsParsed(connection, rawSms.id)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmProviderException) {

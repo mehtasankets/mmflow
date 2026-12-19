@@ -148,6 +148,18 @@ No migration and no new environment variables. Deploying the backend is enough; 
 
 Approve creates the `expenses` row and updates `merchant_categories` in one transaction. Only `PENDING` candidates can be approved or ignored, so a repeated request returns `409` and changes nothing. A `REFUND` candidate must have a category and is stored with a negative amount.
 
+#### Suggestion rules and merchant memory (Phase D)
+
+No migration and no new configuration. The processor now marks candidates before the owner reviews them:
+
+- `IGNORE_DUPLICATE` — the same non-null transaction reference, or the same amount, direction and payer within 10 minutes. `related_candidate_id` points at the earlier row.
+- `IGNORE_TRANSFER` — an opposite-direction candidate from the other phone with the same amount within 30 minutes. Both rows are linked. Other credits such as salary or interest are also marked `IGNORE_TRANSFER` with an explanatory note.
+- `IGNORE_CC_BILL` — credit card bill payments, because the individual card spends are already recorded.
+- `REFUND` — refund and reversal credits. Approving one stores a negative expense.
+- `ADD` — everything else.
+
+Merchant memory: after the same `merchant_key` has been approved twice with the same category in a sheet, future candidates use that category automatically even when the model guessed differently. Suggestions are advice; either user can still approve or ignore any pending candidate.
+
 ### Copy over file from oracle cloud to windows machine
 Run following command on powershell
 ```
