@@ -21,6 +21,8 @@ import com.mehtasankets.mmflow.ingest.ingestRoutes
 import com.mehtasankets.mmflow.llm.HttpLlmClient
 import com.mehtasankets.mmflow.llm.LlmApiStyle
 import com.mehtasankets.mmflow.processing.SmsProcessor
+import com.mehtasankets.mmflow.review.ReviewService
+import com.mehtasankets.mmflow.review.candidateRoutes
 import com.mehtasankets.mmflow.util.AuthenticationUtil
 import com.mehtasankets.mmflow.util.Constants
 import com.mehtasankets.mmflow.util.UnauthorizedException
@@ -150,6 +152,10 @@ fun Application.module(testing: Boolean = false) {
             SmsDao(db),
             objectMapper,
             ingestRateLimiter
+        )
+        candidateRoutes(
+            objectMapper,
+            ReviewService(db, CandidateDao(db), SmsDao(db), MerchantDao(db))
         )
 
         route("/expense") {
