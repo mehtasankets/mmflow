@@ -160,6 +160,25 @@ class PrefilterTest {
     }
 
     @Test
+    fun `salary credit is filtered`() {
+        val result = Prefilter.classify(
+            "AX-KOTAKB-S",
+            "Rs.12500.00 credited to your Account XX0000 via NEFT from beneficiary " +
+                "SAMPLE TECHNOLOGIES P L - SALARY TRANSIT. UTR Ref. TESTN00000000101"
+        )
+        assertEquals(PrefilterResult.Filtered("salary"), result)
+    }
+
+    @Test
+    fun `payroll credit is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Your monthly payroll credit of Rs.10000.00 has been credited to a/c XX1234."
+        )
+        assertEquals(PrefilterResult.Filtered("salary"), result)
+    }
+
+    @Test
     fun `a completed transaction with an upcoming reminder is kept`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",

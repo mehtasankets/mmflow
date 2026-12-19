@@ -19,6 +19,10 @@ object Prefilter {
     )
 
     private val DLT_SENDER = Regex("^[A-Z]{2}-[A-Z0-9]{3,9}(-[A-Z])?$")
+    private val SALARY_PATTERNS = listOf(
+        Regex("(?i)\\bsalary\\b"),
+        Regex("(?i)\\bpayroll\\b")
+    )
     private val AMOUNT = Regex("(rs\\.?|inr|₹)\\s?[\\d,]+(\\.\\d{1,2})?", RegexOption.IGNORE_CASE)
     private val TXN_KEYWORDS = Regex(
         "\\b(debited|credited|spent|paid|sent|received|withdrawn|refund|reversed|purchase|txn|transaction)\\b",
@@ -73,6 +77,10 @@ object Prefilter {
 
         if (sender != null && DLT_SENDER.matches(sender) && sender.endsWith("-P")) {
             return PrefilterResult.Filtered("promo_sender")
+        }
+
+        if (SALARY_PATTERNS.any { it.containsMatchIn(body) }) {
+            return PrefilterResult.Filtered("salary")
         }
 
         if (!AMOUNT.containsMatchIn(body)) {

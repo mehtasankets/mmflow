@@ -149,6 +149,26 @@ class IngestRoutesTest {
     }
 
     @Test
+    fun `salary messages are stored as filtered and never become new`() {
+        val salary = sms(
+            sender = "AX-KOTAKB-S",
+            body = "Rs.12500.00 credited to your Account XX0000 via NEFT from beneficiary " +
+                "SAMPLE TECHNOLOGIES P L - SALARY TRANSIT. UTR Ref. TESTN00000000101"
+        )
+
+        withApp {
+            val response = postSms(json(salary))
+
+            assertEquals(HttpStatusCode.Accepted, response.response.status())
+            assertEquals(IngestResponse(0, 0, 1, 0), parseResponse(response))
+            val row = SmsDao(db).findAll().single()
+            assertEquals("FILTERED", row.status)
+            assertEquals("salary", row.filterReason)
+            assertTrue(SmsDao(db).findAll().none { it.status == "NEW" })
+        }
+    }
+
+    @Test
     fun `validation rejects the whole array and stores nothing`() {
         val valid = sms(body = "Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
         val tooLong = sms(body = "Rs.450.00 debited " + "x".repeat(2001))
