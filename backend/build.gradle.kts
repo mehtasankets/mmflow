@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.Coroutines
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
@@ -67,4 +68,17 @@ tasks.withType<KotlinCompile> {
         jvmTarget = "1.8"
         freeCompilerArgs = listOf("-Xskip-metadata-version-check")
     }
+}
+
+tasks.named<Test>("test") {
+    exclude("**/GoldenSetTest.class")
+}
+
+tasks.register<Test>("llmTest") {
+    group = "verification"
+    description = "Runs the golden SMS set against the real LLM provider."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    include("**/GoldenSetTest.class")
+    shouldRunAfter(tasks.named("test"))
 }

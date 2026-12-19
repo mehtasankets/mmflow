@@ -12,6 +12,8 @@ services:
             - CORS_ALLOWED_HOSTS
             - LLM_API_KEY
             - LLM_BASE_URL
+            - LLM_API_STYLE
+            - LLM_REASONING_EFFORT
             - LLM_MODEL
             - SMS_PROCESSOR_ENABLED
             - SMS_PROCESSOR_INTERVAL_SECONDS

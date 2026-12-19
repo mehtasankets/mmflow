@@ -85,9 +85,9 @@ Access the site at http://mmflow.mehtasanket-dev.in/
 * `docker-compose down`
 * `./run.sh`
 
-### SMS ingestion deployment (Phase A)
+### SMS ingestion deployment
 
-Phase A only collects SMS into `raw_sms`. It does not start the LLM processor.
+Phase A collects SMS into `raw_sms`; Phase B adds the background processor that turns those rows into `expense_candidates`. Both run in the same backend image.
 
 1. **Back up production, then rehearse the migration on a copy.** Never point the new build at the production file first.
    ```
@@ -115,6 +115,23 @@ Phase A only collects SMS into `raw_sms`. It does not start the LLM processor.
    Messages with a whole OTP code are dropped and never stored. Promo-sender, salary/payroll, credit/refund and mutual-fund/SIP messages are stored as `FILTERED` with a reason, so only completed debits are queued as `NEW` for processing.
 5. `INGEST_RATE_LIMIT_PER_HOUR` defaults to `600` items per device per clock hour. Raise it in `prod-env.list` before a large backfill, or send smaller batches.
 6. If nginx sits in front of the backend, raise `client_max_body_size` (for example `client_max_body_size 5m;` in the `server` block). The default 1 MB limit can reject a 500-item batch with a 413 before Ktor sees it. Alternatively, backfill clients should send fewer than 500 items per request.
+
+#### Turning on processing (Phase B)
+
+1. Set `LLM_API_KEY` and `LLM_MODEL` in `prod-env.list`. `LLM_BASE_URL` defaults to `https://api.anthropic.com`. `LLM_API_STYLE` defaults to `anthropic` (`/v1/messages`); set it to `openai` for an OpenAI-compatible base URL such as `https://api.openai.com/v1` (`/chat/completions` with Bearer auth). `LLM_REASONING_EFFORT` is optional and is only sent when set. `SMS_PROCESSOR_INTERVAL_SECONDS` defaults to `120`; `SMS_PROCESSOR_ENABLED` defaults to `true`. If the key or model is missing, the processor logs one warning and does not start, but ingest keeps working.
+2. Restart the backend. Every interval the processor reads up to 20 `NEW` rows, redacts them, calls the provider, and writes a candidate with `suggestion = 'ADD'`. Rows the model calls non-transactions become `NOT_TRANSACTION`; failures retry up to 3 times and then become `FAILED`.
+3. Inspect results:
+   ```
+   sqlite3 /path/to/mmflow.db 'select status, count(*) from raw_sms group by status;'
+   sqlite3 /path/to/mmflow.db \
+     'select id, amount, direction, merchant, category, suggestion, status from expense_candidates order by id desc limit 20;'
+   ```
+4. Set `SMS_PROCESSOR_ENABLED=false` to pause processing without stopping ingest.
+5. Run the manual golden set against the real provider when you have samples:
+   ```
+   cd backend && LLM_API_KEY=... LLM_MODEL=... LLM_API_STYLE=openai \
+     LLM_BASE_URL=https://api.openai.com/v1 LLM_REASONING_EFFORT=none ./gradlew llmTest
+   ```
 
 ### Copy over file from oracle cloud to windows machine
 Run following command on powershell
