@@ -28,6 +28,8 @@
 * Start Nginx: `start nginx`
 * Run containers: `./local-run.sh`
 * For local frontend testing, you can skip Google auth by clicking **Continue as Dev User** on the login page when running on `localhost`. (`docker-compose-dev.yml` starts backend with `app.mode=dev`.)
+* If the frontend runs on a different origin, add it to `CORS_ALLOWED_HOSTS` in `dev-env.list` (for example `CORS_ALLOWED_HOSTS=localhost:8080`), or browser calls will fail CORS.
+* `MMFLOW_DB_HOST_DIR` is a host directory, not a file. The container stores `mmflow.db` and its journal/backup files under `/data`, so they survive container re-creation.
 
 Access the site at http://mmflow.mehtasanket-dev.in/
 
@@ -78,7 +80,8 @@ Access the site at http://mmflow.mehtasanket-dev.in/
 * `git pull`
 * (One time) `cp prod-env.list-tmpl prod-env.list`
 * (One time) Edit prod-env.list to populate environment variables
-* Run db query versions if any
+* Set `MMFLOW_DB_HOST_DIR` to a host directory (for example `/home/ubuntu/mmflow-data`). Docker mounts it at `/data`, the backend uses `/data/mmflow.db`, and migration backups are written into the same host directory.
+* Schema migrations run automatically when the backend starts. Back up the database before deploying a release that adds a new migration.
 * `docker-compose down`
 * `./run.sh`
 

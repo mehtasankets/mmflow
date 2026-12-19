@@ -7,9 +7,10 @@ services:
     backend:
         image: mehtasankets/mmflow-backend:$VERSION
         environment: 
-            - MMFLOW_DB_PATH=/mmflow.db
+            - MMFLOW_DB_PATH=/data/mmflow.db
             - CLIENT_ID
+            - CORS_ALLOWED_HOSTS
         ports:
             - "8090:8090"
         volumes:
-            - ${MMFLOW_DB_HOST_LOCATION}:/mmflow.db
+            - ${MMFLOW_DB_HOST_DIR}:/data
