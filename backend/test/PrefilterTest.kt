@@ -23,12 +23,12 @@ class PrefilterTest {
     }
 
     @Test
-    fun `upi credit is kept`() {
+    fun `upi credit is filtered`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",
             "Rs.500.00 credited to a/c XX1234 from VPA friend@okaxis on 28-11-26. UPI Ref 123."
         )
-        assertEquals(PrefilterResult.Keep, result)
+        assertEquals(PrefilterResult.Filtered("credit"), result)
     }
 
     @Test
@@ -41,19 +41,84 @@ class PrefilterTest {
     }
 
     @Test
-    fun `neft credit is kept`() {
+    fun `neft credit is filtered`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",
             "NEFT Rs.10000.00 credited to a/c XX1234 on 28-11-26 from ABC Ltd."
+        )
+        assertEquals(PrefilterResult.Filtered("credit"), result)
+    }
+
+    @Test
+    fun `refund is filtered as credit`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 refund credited to your card ending 1234."
+        )
+        assertEquals(PrefilterResult.Filtered("credit"), result)
+    }
+
+    @Test
+    fun `payment received towards a credit card is filtered as credit`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "DEAR CUSTOMER, PAYMENT OF Rs. 2500.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 1234 " +
+                "ON 08-01-2026. YOUR AVAILABLE CREDIT LIMIT IS RS. 50000.00"
+        )
+        assertEquals(PrefilterResult.Filtered("credit"), result)
+    }
+
+    @Test
+    fun `cashback credited is filtered as credit`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.50.00 cashback credited to your card ending 1234."
+        )
+        assertEquals(PrefilterResult.Filtered("credit"), result)
+    }
+
+    @Test
+    fun `card debit mentioning credit card and credit limit is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 debited from your Credit Card ending 1234 at SWIGGY. " +
+                "Available Credit Limit is Rs.50000.00."
         )
         assertEquals(PrefilterResult.Keep, result)
     }
 
     @Test
-    fun `refund is kept`() {
+    fun `debit towards credit card bill payment is kept`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",
-            "Rs.450.00 refund credited to your card ending 1234."
+            "Rs.2500.00 debited from a/c XX1234 towards your Credit Card bill payment on 08-01-26."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `mutual fund sip debit is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.2000.00 debited from a/c XX1234 towards SIP in SAMPLE Mutual Fund on 08-01-26."
+        )
+        assertEquals(PrefilterResult.Filtered("mutual_fund"), result)
+    }
+
+    @Test
+    fun `mutual fund purchase debit is filtered`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.5000.00 debited from a/c XX1234 for MF purchase UTR Ref 900000000101."
+        )
+        assertEquals(PrefilterResult.Filtered("mutual_fund"), result)
+    }
+
+    @Test
+    fun `fund transfer debit is kept`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.1000.00 debited from a/c XX1234 for fund transfer to VPA friend@okaxis."
         )
         assertEquals(PrefilterResult.Keep, result)
     }

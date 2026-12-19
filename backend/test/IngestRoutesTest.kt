@@ -169,6 +169,29 @@ class IngestRoutesTest {
     }
 
     @Test
+    fun `credit and mutual fund messages are stored as filtered and never become new`() {
+        val credit = sms(
+            sender = "AX-HDFCBK-S",
+            body = "Rs.500.00 credited to a/c XX1234 from VPA friend@okaxis on 28-11-26. UPI Ref 123."
+        )
+        val mutualFund = sms(
+            sender = "AX-HDFCBK-S",
+            body = "Rs.2000.00 debited from a/c XX1234 towards SIP in SAMPLE Mutual Fund on 08-01-26."
+        )
+
+        withApp {
+            val response = postSms(json(listOf(credit, mutualFund)))
+
+            assertEquals(HttpStatusCode.Accepted, response.response.status())
+            assertEquals(IngestResponse(0, 0, 2, 0), parseResponse(response))
+            val rows = SmsDao(db).findAll()
+            assertEquals(listOf("credit", "mutual_fund"), rows.map { it.filterReason ?: "" }.sorted())
+            assertTrue(rows.all { it.status == "FILTERED" })
+            assertTrue(rows.none { it.status == "NEW" })
+        }
+    }
+
+    @Test
     fun `validation rejects the whole array and stores nothing`() {
         val valid = sms(body = "Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
         val tooLong = sms(body = "Rs.450.00 debited " + "x".repeat(2001))

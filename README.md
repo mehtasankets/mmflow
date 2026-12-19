@@ -112,6 +112,7 @@ Phase A only collects SMS into `raw_sms`. It does not start the LLM processor.
    ```
    sqlite3 /path/to/mmflow.db 'select status, count(*) from raw_sms group by status;'
    ```
+   Messages with a whole OTP code are dropped and never stored. Promo-sender, salary/payroll, credit/refund and mutual-fund/SIP messages are stored as `FILTERED` with a reason, so only completed debits are queued as `NEW` for processing.
 5. `INGEST_RATE_LIMIT_PER_HOUR` defaults to `600` items per device per clock hour. Raise it in `prod-env.list` before a large backfill, or send smaller batches.
 6. If nginx sits in front of the backend, raise `client_max_body_size` (for example `client_max_body_size 5m;` in the `server` block). The default 1 MB limit can reject a 500-item batch with a 413 before Ktor sees it. Alternatively, backfill clients should send fewer than 500 items per request.
 

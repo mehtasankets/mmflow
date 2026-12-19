@@ -23,6 +23,25 @@ object Prefilter {
         Regex("(?i)\\bsalary\\b"),
         Regex("(?i)\\bpayroll\\b")
     )
+    // Phrases that contain "credit" but describe a debit instrument or limit,
+    // not a credit transaction. Strip these before checking credit wording.
+    private val NON_CREDIT_PHRASES = listOf(
+        Regex("(?i)\\bcredit[\\s-]+card\\b"),
+        Regex("(?i)\\bcredit[\\s-]+(?:limit|score|report|line|history)\\b")
+    )
+    private val CREDIT_PATTERNS = listOf(
+        Regex("(?i)\\bcredited\\b"),
+        Regex("(?i)\\bcredit\\b"),
+        Regex("(?i)\\breceived\\b"),
+        Regex("(?i)\\brefund(?:ed)?\\b"),
+        Regex("(?i)\\b(?:cashback|chargeback|reversed|reversal|deposited|deposit)\\b")
+    )
+    private val MUTUAL_FUND_PATTERNS = listOf(
+        Regex("(?i)\\bmutual\\s+funds?\\b"),
+        Regex("(?i)\\bsystematic\\s+investment\\s+plan\\b"),
+        Regex("(?i)\\bsip\\b"),
+        Regex("(?i)\\bmf\\b")
+    )
     private val AMOUNT = Regex("(rs\\.?|inr|₹)\\s?[\\d,]+(\\.\\d{1,2})?", RegexOption.IGNORE_CASE)
     private val TXN_KEYWORDS = Regex(
         "\\b(debited|credited|spent|paid|sent|received|withdrawn|refund|reversed|purchase|txn|transaction)\\b",
@@ -96,6 +115,17 @@ object Prefilter {
         val mentionsCompletedEvent = COMPLETED_INDICATORS.any { normalizedBody.contains(it) }
         if (mentionsUpcomingEvent && !mentionsCompletedEvent) {
             return PrefilterResult.Filtered("not_completed")
+        }
+
+        val withoutCreditInstruments = NON_CREDIT_PHRASES.fold(body) { text, phrase ->
+            phrase.replace(text, " ")
+        }
+        if (CREDIT_PATTERNS.any { it.containsMatchIn(withoutCreditInstruments) }) {
+            return PrefilterResult.Filtered("credit")
+        }
+
+        if (MUTUAL_FUND_PATTERNS.any { it.containsMatchIn(body) }) {
+            return PrefilterResult.Filtered("mutual_fund")
         }
 
         return PrefilterResult.Keep
