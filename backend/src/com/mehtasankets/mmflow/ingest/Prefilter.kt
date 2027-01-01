@@ -33,8 +33,13 @@ object Prefilter {
         Regex("(?i)\\bcredited\\b"),
         Regex("(?i)\\bcredit\\b"),
         Regex("(?i)\\breceived\\b"),
-        Regex("(?i)\\brefund(?:ed)?\\b"),
-        Regex("(?i)\\b(?:cashback|chargeback|reversed|reversal|deposited|deposit)\\b")
+        Regex("(?i)\\b(?:cashback|deposited|deposit)\\b")
+    )
+    // Refunds and reversals are credits, but unlike ordinary incoming money they
+    // offset an earlier expense. Let them through so extraction can mark them as
+    // REFUND and review can store a negative expense.
+    private val REFUND_OR_REVERSAL_PATTERNS = listOf(
+        Regex("(?i)\\b(?:refund(?:ed|s)?|revers(?:ed|als?)|chargebacks?)\\b")
     )
     private val MUTUAL_FUND_PATTERNS = listOf(
         Regex("(?i)\\bmutual\\s+funds?\\b"),
@@ -44,7 +49,7 @@ object Prefilter {
     )
     private val AMOUNT = Regex("(rs\\.?|inr|₹)\\s?[\\d,]+(\\.\\d{1,2})?", RegexOption.IGNORE_CASE)
     private val TXN_KEYWORDS = Regex(
-        "\\b(debited|credited|spent|paid|sent|received|withdrawn|refund|reversed|purchase|txn|transaction)\\b",
+        "\\b(debited|credited|spent|paid|sent|received|withdrawn|refunds?|refunded|reversed|reversals?|chargebacks?|purchase|txn|transaction)\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -85,8 +90,10 @@ object Prefilter {
         "withdrawn from",
         "withdrawn at",
         "reversed",
+        "reversal",
         "refund of",
-        "refund credited"
+        "refund credited",
+        "refunded"
     )
 
     fun classify(sender: String?, body: String): PrefilterResult {
@@ -120,7 +127,8 @@ object Prefilter {
         val withoutCreditInstruments = NON_CREDIT_PHRASES.fold(body) { text, phrase ->
             phrase.replace(text, " ")
         }
-        if (CREDIT_PATTERNS.any { it.containsMatchIn(withoutCreditInstruments) }) {
+        val isRefundOrReversal = REFUND_OR_REVERSAL_PATTERNS.any { it.containsMatchIn(withoutCreditInstruments) }
+        if (!isRefundOrReversal && CREDIT_PATTERNS.any { it.containsMatchIn(withoutCreditInstruments) }) {
             return PrefilterResult.Filtered("credit")
         }
 

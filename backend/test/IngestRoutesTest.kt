@@ -192,6 +192,24 @@ class IngestRoutesTest {
     }
 
     @Test
+    fun `reversed transactions are accepted for processing`() {
+        val reversal = sms(
+            sender = "AX-HDFCBK-S",
+            body = "Txn of Rs.450.00 at SWIGGY on card ending 1234 has been reversed and credited back."
+        )
+
+        withApp {
+            val response = postSms(json(reversal))
+
+            assertEquals(HttpStatusCode.Accepted, response.response.status())
+            assertEquals(IngestResponse(1, 0, 0, 0), parseResponse(response))
+            val row = SmsDao(db).findAll().single()
+            assertEquals("NEW", row.status)
+            assertNull(row.filterReason)
+        }
+    }
+
+    @Test
     fun `validation rejects the whole array and stores nothing`() {
         val valid = sms(body = "Rs.450.00 debited from a/c XX1234 to VPA ramesh@okaxis.")
         val tooLong = sms(body = "Rs.450.00 debited " + "x".repeat(2001))

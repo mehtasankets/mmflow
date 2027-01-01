@@ -215,6 +215,21 @@ class PostProcessorTest {
     }
 
     @Test
+    fun `refund takes precedence over a transfer counterpart`() {
+        seed(direction = "DEBIT", date = base.minusSeconds(60), deviceId = "device-1", paidBy = "Sanket")
+
+        val result = process(
+            candidate(direction = "CREDIT", paidBy = "Spouse"),
+            deviceId = "device-2",
+            kind = "REFUND"
+        )
+
+        assertEquals("REFUND", result.suggestion)
+        assertNull(result.counterpartId)
+        assertNull(result.relatedCandidateId)
+    }
+
+    @Test
     fun `other credits are not expenses and get a note when missing`() {
         val result = process(candidate(direction = "CREDIT"))
 
