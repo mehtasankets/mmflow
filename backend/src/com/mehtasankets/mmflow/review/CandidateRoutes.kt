@@ -3,11 +3,11 @@ package com.mehtasankets.mmflow.review
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.mehtasankets.mmflow.app.getUser
+import com.mehtasankets.mmflow.util.receiveUtf8Text
 import io.ktor.application.ApplicationCall
 import io.ktor.application.call
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.request.receiveText
 import io.ktor.response.respondText
 import io.ktor.routing.Route
 import io.ktor.routing.get
@@ -119,7 +119,7 @@ private suspend inline fun <reified T> parseBody(
     call: ApplicationCall
 ): T? {
     return try {
-        val text = call.receiveText()
+        val text = call.receiveUtf8Text()
         if (text.isBlank()) null else objectMapper.readValue<T>(text)
     } catch (e: Exception) {
         null
