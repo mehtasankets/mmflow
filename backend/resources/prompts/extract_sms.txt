@@ -6,6 +6,8 @@ Rules:
   dues, mandates and balance alerts are not transactions. For non-transactions,
   set direction, amount, date, merchant, category, instrument, txnRef and kind to null.
 - direction is DEBIT when money left the payer's account or card, CREDIT when it arrived.
+  For a refund or reversal of an earlier purchase or debit, the money arrived: set
+  direction to CREDIT and keep amount positive, with kind REFUND.
 - date is the transaction date stated in the SMS as YYYY-MM-DD. Resolve two-digit
   years using receivedAt. If the SMS does not state a date, date must be null;
   never substitute receivedAt.

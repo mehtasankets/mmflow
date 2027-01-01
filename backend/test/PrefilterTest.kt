@@ -50,12 +50,39 @@ class PrefilterTest {
     }
 
     @Test
-    fun `refund is filtered as credit`() {
+    fun `refund is kept for refund extraction`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",
             "Rs.450.00 refund credited to your card ending 1234."
         )
-        assertEquals(PrefilterResult.Filtered("credit"), result)
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `refunded spelling is kept for refund extraction`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Rs.450.00 refunded to your card ending 1234."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `reversed transaction is kept for refund extraction`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Txn of Rs.450.00 at SWIGGY on card ending 1234 has been reversed and credited back."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
+    fun `reversal transaction is kept for refund extraction`() {
+        val result = Prefilter.classify(
+            "AX-HDFCBK-S",
+            "Reversal of Rs.450.00 from a/c XX1234 at SWIGGY. Amount credited to card ending 1234."
+        )
+        assertEquals(PrefilterResult.Keep, result)
     }
 
     @Test

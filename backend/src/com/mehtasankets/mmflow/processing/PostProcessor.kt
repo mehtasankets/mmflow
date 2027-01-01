@@ -41,6 +41,14 @@ class PostProcessor(
             )
         }
 
+        if (kind == "CC_BILL_PAYMENT") {
+            return PostProcessResult(category, "IGNORE_CC_BILL", null, null, candidate.note)
+        }
+
+        if (kind == "REFUND" && candidate.direction == "CREDIT") {
+            return PostProcessResult(category, "REFUND", null, null, candidate.note)
+        }
+
         findTransferCounterpart(connection, candidate, deviceId)?.let { counterpart ->
             return PostProcessResult(
                 category = category,
@@ -49,14 +57,6 @@ class PostProcessor(
                 counterpartId = counterpart.id,
                 note = candidate.note
             )
-        }
-
-        if (kind == "CC_BILL_PAYMENT") {
-            return PostProcessResult(category, "IGNORE_CC_BILL", null, null, candidate.note)
-        }
-
-        if (kind == "REFUND" && candidate.direction == "CREDIT") {
-            return PostProcessResult(category, "REFUND", null, null, candidate.note)
         }
 
         if (candidate.direction == "CREDIT") {
