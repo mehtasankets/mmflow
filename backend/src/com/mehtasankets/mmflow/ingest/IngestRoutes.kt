@@ -3,11 +3,11 @@ package com.mehtasankets.mmflow.ingest
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.mehtasankets.mmflow.dao.SmsDao
+import com.mehtasankets.mmflow.util.receiveUtf8Text
 import io.ktor.application.ApplicationCall
 import io.ktor.application.call
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.request.receiveText
 import io.ktor.response.respond
 import io.ktor.response.respondText
 import io.ktor.routing.Route
@@ -78,7 +78,7 @@ fun Route.ingestRoutes(
         }
 
         val root = try {
-            objectMapper.readTree(call.receiveText())
+            objectMapper.readTree(call.receiveUtf8Text())
         } catch (e: Exception) {
             call.respondJsonError(objectMapper, HttpStatusCode.BadRequest, "malformed request")
             return@post

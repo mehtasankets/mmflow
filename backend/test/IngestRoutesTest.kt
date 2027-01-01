@@ -192,6 +192,19 @@ class IngestRoutesTest {
     }
 
     @Test
+    fun `rupee symbol is stored without corruption`() {
+        val body = "₹390.00 debited from your card ending 1234 at SHOP."
+        val item = sms(body = body)
+
+        withApp {
+            val response = postSms(json(item))
+
+            assertEquals(HttpStatusCode.Accepted, response.response.status())
+            assertEquals(body, SmsDao(db).findAll().single().body)
+        }
+    }
+
+    @Test
     fun `reversed transactions are accepted for processing`() {
         val reversal = sms(
             sender = "AX-HDFCBK-S",
