@@ -26,6 +26,7 @@ import com.mehtasankets.mmflow.review.candidateRoutes
 import com.mehtasankets.mmflow.util.AuthenticationUtil
 import com.mehtasankets.mmflow.util.Constants
 import com.mehtasankets.mmflow.util.UnauthorizedException
+import com.mehtasankets.mmflow.util.receiveUtf8Text
 import io.ktor.application.*
 import io.ktor.features.*
 import io.ktor.http.*
@@ -163,7 +164,7 @@ fun Application.module(testing: Boolean = false) {
             post("/login") {
                 var sessionId = "${UUID.randomUUID()}-${System.currentTimeMillis()}"
                 val user = if (isProdMode()) {
-                    val user = objectMapper.readValue<User>(call.receiveText())
+                    val user = objectMapper.readValue<User>(call.receiveUtf8Text())
                     val idToken: GoogleIdToken? = withContext(Dispatchers.IO) {
                         verifier.verify(user.idToken)
                     }
@@ -269,7 +270,7 @@ fun Application.module(testing: Boolean = false) {
 
             post("/expenseSheet") {
                 val user = getUser(call)
-                val expenseSheets = objectMapper.readValue<List<ExpenseSheet>>(call.receiveText())
+                val expenseSheets = objectMapper.readValue<List<ExpenseSheet>>(call.receiveUtf8Text())
                 expenseSheets.map { it.userIdentity = user.identity }
                 val count = db.insertExpenseSheets(expenseSheets)
                 call.respondText(count.toString(), ContentType.Application.Json)
@@ -277,7 +278,7 @@ fun Application.module(testing: Boolean = false) {
 
             post {
                 val user = getUser(call)
-                val expenses = objectMapper.readValue<List<Expense>>(call.receiveText())
+                val expenses = objectMapper.readValue<List<Expense>>(call.receiveUtf8Text())
                 if (expenses.any { !db.canAccessSheet(user, it.expenseSheetName) }) {
                     call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
                     return@post
@@ -288,7 +289,7 @@ fun Application.module(testing: Boolean = false) {
 
             put {
                 val user = getUser(call)
-                val expenses = objectMapper.readValue<List<Expense>>(call.receiveText())
+                val expenses = objectMapper.readValue<List<Expense>>(call.receiveUtf8Text())
                 if (expenses.any { !db.canAccessSheet(user, it.expenseSheetName) }) {
                     call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
                     return@put
@@ -299,7 +300,7 @@ fun Application.module(testing: Boolean = false) {
 
             put("/expenseSheet/share") {
                 val user = getUser(call)
-                val data = objectMapper.readValue<List<Pair<String, String>>>(call.receiveText())
+                val data = objectMapper.readValue<List<Pair<String, String>>>(call.receiveUtf8Text())
                 if (data.any { !db.isSheetOwner(user, it.first) }) {
                     call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
                     return@put
@@ -310,7 +311,7 @@ fun Application.module(testing: Boolean = false) {
 
             delete("/expenseSheet") {
                 val user = getUser(call)
-                val data = objectMapper.readValue<List<String>>(call.receiveText())
+                val data = objectMapper.readValue<List<String>>(call.receiveUtf8Text())
                 if (data.any { !db.isSheetOwner(user, it) }) {
                     call.respondText("Forbidden", status = HttpStatusCode.Forbidden)
                     return@delete
@@ -321,7 +322,7 @@ fun Application.module(testing: Boolean = false) {
 
             delete {
                 val user = getUser(call)
-                val data = objectMapper.readValue<Map<String, Any>>(call.receiveText())
+                val data = objectMapper.readValue<Map<String, Any>>(call.receiveUtf8Text())
                 val expenseSheetName = data["expenseSheetName"] as String
                 @Suppress("UNCHECKED_CAST") val expenseIds = data["expenseIds"] as List<Long>
                 if (!db.canAccessSheet(user, expenseSheetName)) {

@@ -5,6 +5,15 @@ import kotlin.test.assertEquals
 
 class PrefilterTest {
     @Test
+    fun `rupay credit card spend with rupee symbol is kept`() {
+        val result = Prefilter.classify(
+            "AX-FEDBK-S",
+            "Hi! Your txn of ₹390.00 at SAMPLE SHOP on your Scapia Federal RuPay credit card was successful."
+        )
+        assertEquals(PrefilterResult.Keep, result)
+    }
+
+    @Test
     fun `card spend is kept`() {
         val result = Prefilter.classify(
             "AX-HDFCBK-S",
