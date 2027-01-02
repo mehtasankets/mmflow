@@ -83,6 +83,7 @@ data class UnauthenticatedRoute(
 
 val unauthenticatedRoutes = listOf(
     UnauthenticatedRoute(HttpMethod.Post, "/expense/login", RouteAuth.SESSION),
+    UnauthenticatedRoute(HttpMethod.Get, "/expense/logout", RouteAuth.SESSION),
     UnauthenticatedRoute(HttpMethod.Post, "/ingest/sms", RouteAuth.OWN_TOKEN)
 )
 

@@ -401,12 +401,35 @@ class RouteFixesTest {
 
     @Test
     fun `issue 13 logout without a session responds ok`() {
-        System.setProperty("app.mode", "dev")
-
         withApp {
             val response = perform(HttpMethod.Get, "/expense/logout", sessionId = null)
 
             assertEquals(HttpStatusCode.OK, response.response.status())
+        }
+    }
+
+    @Test
+    fun `logout clears cached sessions and accepts stale sessions`() {
+        addUser("active-session", "owner")
+
+        withApp {
+            val response = perform(HttpMethod.Get, "/expense/logout", sessionId = "active-session")
+            assertEquals(HttpStatusCode.OK, response.response.status())
+
+            val afterLogout = perform(
+                HttpMethod.Get,
+                "/expense/expenseSheet",
+                sessionId = "active-session"
+            )
+            assertEquals(HttpStatusCode.Unauthorized, afterLogout.response.status())
+            assertFalse(loggedInUsersCache.containsKey("active-session"))
+
+            val staleResponse = perform(
+                HttpMethod.Get,
+                "/expense/logout",
+                sessionId = "session-that-is-not-in-the-cache"
+            )
+            assertEquals(HttpStatusCode.OK, staleResponse.response.status())
         }
     }
 
