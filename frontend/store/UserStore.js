@@ -1,9 +1,13 @@
 import { observable, action } from 'mobx'
 import User from './User'
 import authService from '../api/AuthService'
+import {
+    SESSION_EXPIRED_EVENT,
+    SESSION_STORAGE_KEY,
+    clearStoredSession
+} from '../api/Session'
 
 const defaultUser = new User("", "unknown", "", "")
-const localStorageKey = 'mmflow-user-session'
 
 class UserStore {
     // User info
@@ -13,10 +17,17 @@ class UserStore {
 
     constructor() {
         this.restoreSession()
+        window.addEventListener(SESSION_EXPIRED_EVENT, this.clearSession)
+    }
+
+    @action clearSession = () => {
+        this.user = defaultUser
+        this.isAuthenticated = false
+        clearStoredSession()
     }
 
     @action restoreSession = () => {
-        const serializedUser = window.localStorage.getItem(localStorageKey)
+        const serializedUser = window.localStorage.getItem(SESSION_STORAGE_KEY)
         if (!serializedUser) {
             return
         }
@@ -24,19 +35,19 @@ class UserStore {
         try {
             const user = JSON.parse(serializedUser)
             if (!user.sessionId) {
-                window.localStorage.removeItem(localStorageKey)
+                clearStoredSession()
                 return
             }
             this.user = new User(user.sessionId, user.idToken, user.displayName, user.profilePicUrl)
             this.isAuthenticated = true
         } catch (e) {
             console.error("From userStore.restoreSession:", e)
-            window.localStorage.removeItem(localStorageKey)
+            clearStoredSession()
         }
     }
 
     persistSession = (user) => {
-        window.localStorage.setItem(localStorageKey, JSON.stringify({
+        window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
             sessionId: user.sessionId,
             idToken: user.idToken,
             displayName: user.displayName,
@@ -53,18 +64,19 @@ class UserStore {
             callback()
         } catch (e) {
             console.error("From userStore.login:", e)
-            this.user = defaultUser
-            this.isAuthenticated = false
-            window.localStorage.removeItem(localStorageKey)
+            this.clearSession()
         }
     }
 
     @action logout = async (callback) => {
-        await authService.logout(this.user)
-        this.isAuthenticated = false
-        this.user = defaultUser
-        window.localStorage.removeItem(localStorageKey)
-        callback()
+        try {
+            await authService.logout(this.user)
+        } catch (e) {
+            console.error("From userStore.logout:", e)
+        } finally {
+            this.clearSession()
+            callback()
+        }
     }
 
     @action loginForDev = async (callback) => {
@@ -77,9 +89,7 @@ class UserStore {
             callback()
         } catch (e) {
             console.error("From userStore.loginForDev:", e)
-            this.user = defaultUser
-            this.isAuthenticated = false
-            window.localStorage.removeItem(localStorageKey)
+            this.clearSession()
         }
     }
 }

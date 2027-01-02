@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './Session'
+
 const prodFrontendHosts = ["mmflow.mehtasanket.in"]
 const isProdHost = prodFrontendHosts.includes(window.location.hostname)
 const localBackendUrl = `${window.location.protocol}//${window.location.hostname}:8090/expense`
@@ -5,6 +7,9 @@ const webApiUrl = isProdHost ? "http://mmflow-backend.mehtasanket.in/expense" : 
 const userSessionHeader = "X-User-Session"
 
 const parseJsonOrThrow = async (response) => {
+    if (response.status === 401) {
+        notifySessionExpired()
+    }
     if (!response.ok) {
         throw new Error(await response.text())
     }

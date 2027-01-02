@@ -3,8 +3,7 @@ import { inject, observer } from 'mobx-react'
 import { CartesianGrid, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, LabelList } from 'recharts'
 
 const renderCustomizedLabel = (props) => {
-    const { x, y, width, value } = this.props;
-    console.log(value)
+    const { x, y, width, value } = props;
     return (
         <g>
             <text x={x + (width / 2)} y={y - 10} textAnchor="middle">{value}</text>
